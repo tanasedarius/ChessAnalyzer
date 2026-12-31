@@ -44,7 +44,7 @@ services:
     # compose network by service name.
     ports:
       - "8000:8000"
-    restart: unless-stopped
+    restart: on-failure:3
 
   frontend:
     build:
@@ -58,7 +58,7 @@ services:
         # nginx resolves the `backend` upstream when it starts, so wait until the
         # backend actually answers before bringing it up.
         condition: service_healthy
-    restart: unless-stopped
+    restart: on-failure:3
 
 volumes:
   app-data:

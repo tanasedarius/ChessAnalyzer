@@ -686,3 +686,74 @@ code {
   background: var(--accent);
   transition: width 0.2s ease;
 }
+
+/* ---------------- Info page ---------------- */
+.info-page {
+  max-width: 820px;
+}
+
+.info-lead {
+  font-size: 15px;
+  line-height: 1.6;
+  margin-top: 0;
+}
+
+.info-section h3 {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+.info-section p {
+  line-height: 1.65;
+  margin: 0 0 10px;
+}
+
+.info-section p:last-child {
+  margin-bottom: 0;
+}
+
+.info-section ul,
+.info-section ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  line-height: 1.7;
+}
+
+.info-section li {
+  margin-bottom: 6px;
+}
+
+.info-section li:last-child {
+  margin-bottom: 0;
+}
+
+/* Stack of sections down the page. */
+.info-page .card + .card,
+.info-page h2 + .info-lead + .card {
+  margin-top: 16px;
+}
+
+.info-page .card {
+  margin-bottom: 16px;
+}
+
+/* Classification legend: icon, label, then the explanation. */
+.info-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.info-legend-row {
+  display: grid;
+  grid-template-columns: 22px 92px 1fr;
+  gap: 10px;
+  align-items: start;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.info-note {
+  font-size: 13px;
+}

@@ -26,6 +26,11 @@ logger = logging.getLogger(__name__)
 # well above any normal material eval, small enough to keep win% math stable.
 MATE_SCORE = 10_000
 
+# Any |score| within this much of MATE_SCORE is a mate score, not a material
+# eval. Also caps how deep a mate we claim to recognise. The frontend mirrors
+# this as MATE_BAND in chess/eval.ts.
+MATE_DISTANCE_LIMIT = 1_000
+
 
 @dataclass(frozen=True)
 class EvalResult:
@@ -40,6 +45,12 @@ class EvalResult:
     # for multipv >= 2. None when only one line was requested, or when the
     # position has a single legal move (there is no alternative).
     second_best_cp: int | None = None
+    # Forced-mate distance in MOVES, from the SIDE TO MOVE's point of view:
+    # positive = the side to move mates in N, negative = it gets mated in N.
+    # None when the position is not a forced mate. This is the side-to-move
+    # convention deliberately, because "mate in N" is only meaningful relative
+    # to whoever is delivering it; `score_cp` stays White-POV as always.
+    mate_in: int | None = None
 
 
 def score_to_cp_white(score: chess.engine.PovScore) -> int:
@@ -53,6 +64,36 @@ def score_to_cp_white(score: chess.engine.PovScore) -> int:
         return -MATE_SCORE - mate_in  # mate_in negative -> -MATE+|n|
     cp = white.score()
     return 0 if cp is None else cp
+
+
+def score_to_mate_in(score: chess.engine.PovScore) -> int | None:
+    """Forced-mate distance from the side-to-move's POV, or None.
+
+    `PovScore.relative` is already relative to whoever is to move in the
+    analysed position, so its `.mate()` is exactly the signed distance we want.
+    """
+    relative = score.relative
+    return relative.mate() if relative.is_mate() else None
+
+
+def mate_in_from_cp(cp_white: int, white_to_move: bool) -> int | None:
+    """Recover the mate distance from a stored White-POV centipawn score.
+
+    `score_to_cp_white` encodes a mate as `MATE_SCORE - distance` (or the
+    negative mirror), which is lossless, so cached analysis rows can report
+    "mate in N" without needing their own column. Returns the same
+    side-to-move-relative sign convention as `EvalResult.mate_in`.
+
+    A return of 0 means the side to move is checkmated *right now* — there is no
+    sequence left to play out, which is why callers offering a "show the mate"
+    action must treat 0 as "nothing to show".
+    """
+    magnitude = abs(cp_white)
+    if magnitude < MATE_SCORE - MATE_DISTANCE_LIMIT:
+        return None
+    distance = MATE_SCORE - magnitude
+    white_mates = cp_white > 0
+    return distance if white_mates == white_to_move else -distance
 
 
 class _EngineHandle:
@@ -117,8 +158,15 @@ class EnginePool:
         else:
             # Stalemate, insufficient material, repetition, fifty-move.
             cp = 0
+        # 0 = "mated on the board", matching mate_in_from_cp so the cached-eval
+        # and live-engine paths agree. Not None, which means "not a mate", and
+        # not a signed distance, because there is no sequence left to play.
         return EvalResult(
-            score_cp=cp, best_move_uci="", best_move_san="", pv_uci=[]
+            score_cp=cp,
+            best_move_uci="",
+            best_move_san="",
+            pv_uci=[],
+            mate_in=0 if board.is_checkmate() else None,
         )
 
     def _run_analysis(
@@ -149,6 +197,7 @@ class EnginePool:
             best_move_san=best_san,
             pv_uci=[m.uci() for m in pv_moves],
             second_best_cp=second_cp,
+            mate_in=score_to_mate_in(score),
         )
 
     def _restart_slot(self, dead: _EngineHandle) -> None:

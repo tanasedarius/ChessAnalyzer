@@ -8,11 +8,12 @@ import type {
   Classification,
   ExploreResponse,
   GameDetail,
+  MateLineMove,
   MoveDTO,
 } from '../api/types';
 import { parsePgn } from '../chess/pgn';
 import { classStyle } from '../chess/classification';
-import { formatEval } from '../chess/eval';
+import { formatEval, mateInFromCp, whiteToMoveFromFen } from '../chess/eval';
 import {
   BEST_MOVE_ARROW_COLOR,
   BOARD_STYLE,
@@ -40,6 +41,23 @@ interface ExploreMove {
   to: string;
   classification: Classification;
 }
+
+/** A forced mating line being stepped through on the board. */
+interface MatePlayback {
+  /** Position the line starts from (index 0). */
+  baseFen: string;
+  /** Eval of that position, so the bar stays meaningful during playback. */
+  baseEvalCp: number;
+  /** Side-to-move-relative distance; negative = the side to move gets mated. */
+  mateIn: number;
+  moves: MateLineMove[];
+  /** 0 = base position, N = after N moves of the line. */
+  index: number;
+  reachesMate: boolean;
+}
+
+/** How long to linger on each move when the mate line auto-advances. */
+const MATE_STEP_MS = 850;
 
 export function AnalyzerPage() {
   const { id = '' } = useParams();
@@ -78,6 +96,13 @@ export function AnalyzerPage() {
   // Guards against a slow earlier response overwriting a newer position's eval
   // or landing a badge on the wrong move.
   const exploreSeq = useRef(0);
+
+  // Guided "show the mate" playback. Like explore, it is a view over a
+  // variation and never touches the cached mainline analysis.
+  const [matePlayback, setMatePlayback] = useState<MatePlayback | null>(null);
+  const [mateLoading, setMateLoading] = useState(false);
+  const [mateAuto, setMateAuto] = useState(false);
+  const mateTimerRef = useRef<number | null>(null);
 
   // AI explanation state.
   const [explainAvailable, setExplainAvailable] = useState(false);
@@ -315,13 +340,98 @@ export function AnalyzerPage() {
     return true;
   };
 
+  // ---- Guided mate playback ----
+  const clearMateTimer = useCallback(() => {
+    if (mateTimerRef.current !== null) {
+      window.clearTimeout(mateTimerRef.current);
+      mateTimerRef.current = null;
+    }
+  }, []);
+
+  const exitMatePlayback = useCallback(() => {
+    clearMateTimer();
+    setMateAuto(false);
+    setMatePlayback(null);
+  }, [clearMateTimer]);
+
+  /** Move within the mate line. Any manual step stops the auto-advance. */
+  const stepMate = useCallback(
+    (to: number | ((current: number) => number), manual = true) => {
+      if (manual) {
+        clearMateTimer();
+        setMateAuto(false);
+      }
+      setMatePlayback((prev) => {
+        if (!prev) return prev;
+        const target = typeof to === 'function' ? to(prev.index) : to;
+        const index = Math.max(0, Math.min(prev.moves.length, target));
+        if (index !== prev.index && index > 0) {
+          playSoundEffect(soundForSan(prev.moves[index - 1].san));
+        }
+        return { ...prev, index };
+      });
+    },
+    [clearMateTimer, playSoundEffect],
+  );
+
+  /** Fetch the forced line for the position on the board and start playing it.
+   *
+   * The line comes from the backend rather than the move's cached PV: that PV
+   * is truncated when stored, so for anything past a short mate it would stop
+   * before checkmate. */
+  const showMate = useCallback(
+    async (baseFen: string, evalCp: number, mateIn: number) => {
+      setMateLoading(true);
+      setError(null);
+      try {
+        const line = await api.mateLine(baseFen);
+        if (line.moves.length === 0) {
+          setError('The engine did not return a mating line for this position.');
+          return;
+        }
+        if (exploring) exitExplore();
+        setMatePlayback({
+          baseFen,
+          baseEvalCp: evalCp,
+          mateIn: line.mate_in ?? mateIn,
+          moves: line.moves,
+          index: 0,
+          reachesMate: line.reaches_mate,
+        });
+        setMateAuto(true);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : String(err));
+      } finally {
+        setMateLoading(false);
+      }
+    },
+    [exploring, exitExplore],
+  );
+
+  // Auto-advance one move at a time, so each step animates on the board.
+  useEffect(() => {
+    if (!mateAuto || !matePlayback) return;
+    if (matePlayback.index >= matePlayback.moves.length) {
+      setMateAuto(false);
+      return;
+    }
+    mateTimerRef.current = window.setTimeout(() => {
+      stepMate((i) => i + 1, false);
+    }, MATE_STEP_MS);
+    return clearMateTimer;
+  }, [mateAuto, matePlayback, stepMate, clearMateTimer]);
+
+  // Never leave a timer running behind us.
+  useEffect(() => clearMateTimer, [clearMateTimer]);
+
   /** Navigate the mainline, leaving explore mode if we were in it. */
   const goToMainlinePly = useCallback(
     (ply: number) => {
       if (exploring) exitExplore();
+      if (matePlayback) exitMatePlayback();
       nav.goTo(ply);
     },
-    [exploring, exitExplore, nav],
+    [exploring, exitExplore, matePlayback, exitMatePlayback, nav],
   );
 
   const navButton = (label: string, action: () => void) => (
@@ -329,6 +439,7 @@ export function AnalyzerPage() {
       className="btn secondary"
       onClick={() => {
         if (exploring) exitExplore();
+        if (matePlayback) exitMatePlayback();
         action();
       }}
     >
@@ -368,17 +479,46 @@ export function AnalyzerPage() {
     );
   }
 
-  const boardFen = exploring ? exploreFen : mainlineFen;
-  // The eval bar stays live in both modes: engine eval of the explored position
-  // while exploring, cached mainline eval otherwise.
-  const barEval = exploring ? exploreEvalCp : currentEval;
+  // Which line the board is showing. Mate playback wins, then an explored
+  // variation, then the real game.
+  const mateStep =
+    matePlayback && matePlayback.index > 0
+      ? matePlayback.moves[matePlayback.index - 1]
+      : null;
+  const boardFen = matePlayback
+    ? mateStep?.fen_after ?? matePlayback.baseFen
+    : exploring
+      ? exploreFen
+      : mainlineFen;
+  // The eval bar stays live in every mode: during mate playback the line is
+  // forced, so the position's eval stands for the whole sequence.
+  const barEval = matePlayback
+    ? matePlayback.baseEvalCp
+    : exploring
+      ? exploreEvalCp
+      : currentEval;
+
+  // Is a forced mate available from the position currently on the board?
+  // Derived from the eval we already have (the MATE_SCORE encoding is
+  // lossless), so no extra request and it works for cached analysis.
+  const mateIn = mateInFromCp(barEval, whiteToMoveFromFen(boardFen));
+  // 0 means "already checkmated", which has no sequence left to play out.
+  const canShowMate = mateIn !== null && mateIn !== 0 && !matePlayback;
 
   // Highlight the last move on whichever line is on screen. The library expects
   // style objects as Record<string, string | number>, not React CSSProperties.
   const mainlineLast = nav.ply > 0 ? replay.plies[nav.ply - 1] : undefined;
   const exploreLast = exploreMoves[exploreMoves.length - 1];
-  const highlightFrom = exploring ? exploreLast?.from : mainlineLast?.from;
-  const highlightTo = exploring ? exploreLast?.to : mainlineLast?.to;
+  const highlightFrom = mateStep
+    ? mateStep.uci.slice(0, 2)
+    : exploring
+      ? exploreLast?.from
+      : mainlineLast?.from;
+  const highlightTo = mateStep
+    ? mateStep.uci.slice(2, 4)
+    : exploring
+      ? exploreLast?.to
+      : mainlineLast?.to;
   const squareStyles: Partial<Record<Square, Record<string, string | number>>> =
     highlightFrom && highlightTo
       ? {
@@ -453,8 +593,9 @@ export function AnalyzerPage() {
               <Chessboard
                 position={boardFen}
                 boardOrientation={flipped ? 'black' : 'white'}
-                // Always draggable: a move on the mainline forks into explore.
-                arePiecesDraggable
+                // Draggable on the mainline (a move forks into explore), but
+                // not during the guided mate replay.
+                arePiecesDraggable={!matePlayback}
                 onPieceDrop={onPieceDrop}
                 customSquareStyles={squareStyles}
                 customArrows={bestArrows}
@@ -466,14 +607,15 @@ export function AnalyzerPage() {
               />
               {/* Classification badge on the destination square of whichever
                   move produced the position on screen. */}
-              {!exploring && mainlineLast && currentMove?.classification && (
+              {!exploring && !matePlayback && mainlineLast &&
+                currentMove?.classification && (
                 <MoveBadgeOverlay
                   square={mainlineLast.to}
                   classification={currentMove.classification}
                   flipped={flipped}
                 />
               )}
-              {exploring && exploreLast?.classification && (
+              {exploring && !matePlayback && exploreLast?.classification && (
                 <MoveBadgeOverlay
                   square={exploreLast.to}
                   classification={exploreLast.classification}
@@ -513,12 +655,146 @@ export function AnalyzerPage() {
                 ← Return to game
               </button>
             )}
+            {/* Only shown when the engine says this position is a forced mate
+                with a sequence left to play. */}
+            {canShowMate && mateIn !== null && (
+              <button
+                className="btn"
+                onClick={() => void showMate(boardFen, barEval, mateIn)}
+                disabled={mateLoading}
+                title={
+                  mateIn > 0
+                    ? 'Play out the forced mate from this position'
+                    : 'Play out the forced mate against the side to move'
+                }
+                style={{ background: '#8c5bd8' }}
+              >
+                {mateLoading ? (
+                  <Spinner label="Finding mate…" />
+                ) : (
+                  `♛ Show mate (M${Math.abs(mateIn)})${mateIn < 0 ? ' against' : ''}`
+                )}
+              </button>
+            )}
           </div>
+
+          {/* Mate playback controls, replacing the usual move readout while a
+              forced line is being stepped through. */}
+          {matePlayback && (
+            <div className="card" style={{ padding: 12 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span className="variation-tag" style={{ background: '#3a2b53', color: '#dcc9f5', borderColor: '#5b4382' }}>
+                  Forced mate M{Math.abs(matePlayback.mateIn)}
+                  {matePlayback.mateIn < 0 ? ' (against)' : ''}
+                </span>
+                <span className="muted" style={{ fontSize: 13 }}>
+                  move {matePlayback.index} / {matePlayback.moves.length}
+                </span>
+                <div style={{ flex: 1 }} />
+                <button
+                  className="btn secondary"
+                  onClick={() => stepMate(0)}
+                  disabled={matePlayback.index === 0}
+                >
+                  ⏮
+                </button>
+                <button
+                  className="btn secondary"
+                  onClick={() => stepMate((i) => i - 1)}
+                  disabled={matePlayback.index === 0}
+                >
+                  ◀
+                </button>
+                <button
+                  className="btn secondary"
+                  onClick={() => stepMate((i) => i + 1)}
+                  disabled={matePlayback.index >= matePlayback.moves.length}
+                >
+                  ▶
+                </button>
+                <button
+                  className="btn secondary"
+                  onClick={() => stepMate(matePlayback.moves.length)}
+                  disabled={matePlayback.index >= matePlayback.moves.length}
+                >
+                  ⏭
+                </button>
+                <button className="btn" onClick={exitMatePlayback}>
+                  ← Return to game
+                </button>
+              </div>
+
+              {/* The line itself; click any move to jump to it. */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 4,
+                  marginTop: 8,
+                }}
+              >
+                {matePlayback.moves.map((m, i) => (
+                  <button
+                    key={`${i}-${m.uci}`}
+                    className="btn secondary"
+                    style={{
+                      padding: '2px 7px',
+                      fontSize: 13,
+                      ...(matePlayback.index === i + 1
+                        ? {
+                            background: '#8c5bd8',
+                            color: '#fff',
+                            borderColor: '#8c5bd8',
+                          }
+                        : {}),
+                    }}
+                    onClick={() => stepMate(i + 1)}
+                  >
+                    {m.san}
+                  </button>
+                ))}
+              </div>
+
+              {!matePlayback.reachesMate && (
+                <span className="hint" style={{ marginTop: 6, display: 'block' }}>
+                  The engine ran out of search budget before reaching mate; this
+                  is the best forced line it found.
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Move classification notification — shown in BOTH modes. While
               exploring it describes the mainline move you branched from. */}
           <div style={{ marginTop: 6 }} className="muted">
             Eval: <strong>{formatEval(barEval)}</strong>
+            {mateIn !== null && mateIn !== 0 && (
+              <>
+                {' '}
+                <span
+                  className="variation-tag"
+                  style={{
+                    background: '#3a2b53',
+                    color: '#dcc9f5',
+                    borderColor: '#5b4382',
+                  }}
+                  title={
+                    mateIn > 0
+                      ? `The side to move mates in ${mateIn}`
+                      : `The side to move is mated in ${Math.abs(mateIn)}`
+                  }
+                >
+                  M{Math.abs(mateIn)}
+                </span>
+              </>
+            )}
             {currentMove && currentStyle && (
               <>
                 {' '}· {exploring ? 'branched from ' : ''}

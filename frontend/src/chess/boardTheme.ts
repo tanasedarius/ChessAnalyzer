@@ -10,11 +10,19 @@ export interface BoardTheme {
 
 // Square colours only — react-chessboard takes these as props, not CSS, so they
 // live here rather than in styles.css. "green" reproduces the original board.
+// Adding a theme is purely a matter of adding a light/dark pair here: the
+// Settings picker, the preview, and both boards all read from this map.
 export const BOARD_THEMES: Record<string, BoardTheme> = {
   green: { label: 'Green', light: '#ebecd0', dark: '#779556' },
   brown: { label: 'Brown / Wood', light: '#f0d9b5', dark: '#b58863' },
   blue: { label: 'Blue', light: '#dee3e6', dark: '#8ca2ad' },
   gray: { label: 'Gray', light: '#dcdcdc', dark: '#909090' },
+  purple: { label: 'Purple', light: '#e6e0ee', dark: '#8878b0' },
+  tournament: { label: 'Tournament', light: '#e3e8e4', dark: '#4e7d74' },
+  walnut: { label: 'Walnut', light: '#e4cca9', dark: '#8a5a3b' },
+  ice: { label: 'Ice', light: '#e8f1f7', dark: '#6f9bc0' },
+  charcoal: { label: 'Charcoal', light: '#b8b8b8', dark: '#595959' },
+  coral: { label: 'Coral', light: '#f6e2dc', dark: '#c6756a' },
 };
 
 export const DEFAULT_BOARD_THEME = 'green';

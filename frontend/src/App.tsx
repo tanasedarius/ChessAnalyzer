@@ -3,6 +3,7 @@ import { GamesPage } from './pages/GamesPage';
 import { AnalyzerPage } from './pages/AnalyzerPage';
 import { PuzzlesPage } from './pages/PuzzlesPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { InfoPage } from './pages/InfoPage';
 import { useSession } from './context/SessionContext';
 
 export function App() {
@@ -30,6 +31,9 @@ export function App() {
           <NavLink to="/settings" className={({ isActive }) => (isActive ? 'active' : '')}>
             Settings
           </NavLink>
+          <NavLink to="/info" className={({ isActive }) => (isActive ? 'active' : '')}>
+            Info
+          </NavLink>
         </nav>
       </header>
       <main className="content">
@@ -38,6 +42,7 @@ export function App() {
           <Route path="/game/:id" element={<AnalyzerPage />} />
           <Route path="/puzzles" element={<PuzzlesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/info" element={<InfoPage />} />
         </Routes>
       </main>
     </div>

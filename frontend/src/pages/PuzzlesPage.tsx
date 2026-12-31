@@ -2,10 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { api, ApiError } from '../api/client';
-import type { PuzzleDTO, RatingDTO } from '../api/types';
+import type {
+  Classification,
+  ExploreResponse,
+  PuzzleDTO,
+  RatingDTO,
+} from '../api/types';
 import { BOARD_STYLE, LAST_MOVE_HIGHLIGHT } from '../chess/boardTheme';
 import { useBoardPreferences, useSound } from '../hooks/useAppPreferences';
 import { soundForSan } from '../audio/sounds';
+import { formatEval } from '../chess/eval';
+import { ClassificationIcon } from '../components/ClassificationIcon';
 import { Spinner } from '../components/Spinner';
 
 // 'intro' = the puzzle's opening opponent move is animating in; the board is
@@ -24,6 +31,8 @@ interface PlyEntry {
   san: string;
   from: string;
   to: string;
+  /** Only set for moves played in "continue from here" mode. */
+  classification?: Classification;
 }
 
 // Delay before an opponent reply is pushed to the board. The move is applied on
@@ -71,6 +80,18 @@ export function PuzzlesPage() {
   const [history, setHistory] = useState<PlyEntry[]>([]);
   const [viewIndex, setViewIndex] = useState(0);
   const historyRef = useRef<PlyEntry[]>([]);
+
+  // "Continue from here": free play off the END of the finished solution.
+  // Appends to the same history, so the solution itself is never modified and
+  // the review controls keep working over the whole line.
+  const [continuing, setContinuing] = useState(false);
+  /** History index where the solution ends; the continuation starts after it. */
+  const [solutionEnd, setSolutionEnd] = useState(0);
+  const [contInfo, setContInfo] = useState<ExploreResponse | null>(null);
+  const [contEvalCp, setContEvalCp] = useState(0);
+  const [contThinking, setContThinking] = useState(false);
+  // Same stale-response guard the analyzer's explore uses.
+  const contSeq = useRef(0);
 
   const chessRef = useRef<Chess>(new Chess());
   // The rating endpoint is called exactly once per puzzle, whichever way it
@@ -157,6 +178,11 @@ export function PuzzlesPage() {
       setMessageKind('');
       setErred(false);
       resultSentRef.current = false;
+      setContinuing(false);
+      setSolutionEnd(0);
+      setContInfo(null);
+      setContThinking(false);
+      contSeq.current += 1; // drop any in-flight continuation eval
       setRatingDelta('');
       applyHistory([], 0);
       try {
@@ -247,13 +273,98 @@ export function PuzzlesPage() {
     }
     chessRef.current = replay;
     applyHistory(full);
+    // Anything appended past this index is the user's own exploration.
+    setSolutionEnd(full.length - 1);
 
     // Only a clean solve scores a win. If they already erred, the loss was
     // recorded on that first wrong move and must not be overwritten.
     void recordResult(!erred);
   }, [puzzle, solution, clearTimers, applyHistory, recordResult, erred]);
 
+  /** Evaluate a continued position (and classify the move that produced it). */
+  const evaluateContinued = useCallback(
+    (fenBefore: string, moveUci: string, fenAfter: string, index: number) => {
+      const seq = ++contSeq.current;
+      setContThinking(true);
+      void api
+        .explore({ fen: fenAfter, fenBefore, moveUci })
+        .then((r) => {
+          if (seq !== contSeq.current) return; // superseded by a newer move
+          setContInfo(r);
+          setContEvalCp(r.eval_cp);
+          if (r.classification) {
+            applyHistory(
+              historyRef.current.map((e, i) =>
+                i === index ? { ...e, classification: r.classification } : e,
+              ),
+              index,
+            );
+          }
+        })
+        .catch(() => {
+          if (seq !== contSeq.current) return;
+          setContInfo(null); // keep the last eval rather than blanking it
+        })
+        .finally(() => {
+          if (seq === contSeq.current) setContThinking(false);
+        });
+    },
+    [applyHistory],
+  );
+
+  /** Switch into free play from the end of the solved line. */
+  const startContinue = useCallback(() => {
+    const tip = historyRef.current.length - 1;
+    setContinuing(true);
+    setViewIndex(tip);
+    setMessage('');
+    setMessageKind('');
+    // Seed the readout with the engine's view of the final position.
+    const fen = historyRef.current[tip]?.fen;
+    if (!fen) return;
+    const seq = ++contSeq.current;
+    setContThinking(true);
+    void api
+      .explore({ fen })
+      .then((r) => {
+        if (seq !== contSeq.current) return;
+        setContInfo(r);
+        setContEvalCp(r.eval_cp);
+      })
+      .catch(() => {
+        if (seq === contSeq.current) setContInfo(null);
+      })
+      .finally(() => {
+        if (seq === contSeq.current) setContThinking(false);
+      });
+  }, []);
+
+  /** Playing a move while continuing: append it and evaluate it. */
+  const onContinueDrop = (from: string, to: string): boolean => {
+    const tip = historyRef.current.length - 1;
+    // Only from the live tip; rewinding stays review-only, as during solving.
+    if (viewIndex !== tip) return false;
+    const current = historyRef.current[tip];
+    if (!current) return false;
+
+    const probe = new Chess(current.fen);
+    let uci: string;
+    try {
+      const mv = probe.move({ from, to, promotion: 'q' });
+      uci = `${mv.from}${mv.to}${mv.promotion ?? ''}`;
+    } catch {
+      return false; // illegal — the board snaps back
+    }
+
+    // pushMove is the single place that mutates the board + history, so the
+    // two cannot drift apart.
+    if (!pushMove(uci)) return false;
+    evaluateContinued(current.fen, uci, probe.fen(), tip + 1);
+    return true;
+  };
+
   const onDrop = (from: string, to: string): boolean => {
+    if (continuing) return onContinueDrop(from, to);
     // Review-only guard: no input unless we are playing AND at the live position.
     if (phase !== 'playing' || !isLive || !puzzle) return false;
     const expected = solution[solveIndex];
@@ -362,6 +473,9 @@ export function PuzzlesPage() {
 
   const shown = history[viewIndex];
   const canPlay = phase === 'playing' && isLive;
+  // While continuing, input is allowed only at the live tip — same review-only
+  // rule as during the solve.
+  const canContinuePlay = continuing && isLive;
 
   // Highlight the move that produced the position on screen.
   const squareStyles: Record<string, Record<string, string | number>> = {};
@@ -410,7 +524,7 @@ export function PuzzlesPage() {
             <Chessboard
               position={shown.fen}
               boardOrientation={orientation}
-              arePiecesDraggable={canPlay}
+              arePiecesDraggable={canPlay || canContinuePlay}
               onPieceDrop={onDrop}
               customSquareStyles={squareStyles}
               customBoardStyle={BOARD_STYLE}
@@ -482,10 +596,63 @@ export function PuzzlesPage() {
           )}
 
           {phase === 'solved' && (
-            <div style={{ marginTop: 10 }}>
+            <div className="toolbar" style={{ marginTop: 10 }}>
               <button className="btn" onClick={next}>
                 Next puzzle →
               </button>
+              {!continuing ? (
+                <button className="btn secondary" onClick={startContinue}>
+                  ▷ Continue from here
+                </button>
+              ) : (
+                <button
+                  className="btn secondary"
+                  onClick={() => setViewIndex(solutionEnd)}
+                  disabled={viewIndex === solutionEnd}
+                  title="Jump back to the position the solution ended on"
+                >
+                  ↩ Back to solution
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Live engine readout for the continued line. The rating was already
+              settled on solve/fail, so nothing here can change it. */}
+          {continuing && (
+            <div className="card" style={{ marginTop: 10, padding: 12 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span className="variation-tag">Exploring</span>
+                <span className="muted" style={{ fontSize: 13 }}>
+                  Play any line from the solved position — your rating is
+                  already recorded and will not change.
+                </span>
+              </div>
+              <div className="muted" style={{ marginTop: 6 }}>
+                {contThinking ? (
+                  <Spinner label="Engine thinking…" />
+                ) : contInfo ? (
+                  <>
+                    Eval: <strong>{formatEval(contEvalCp)}</strong> · best{' '}
+                    {contInfo.best_move_san || '—'}
+                  </>
+                ) : (
+                  'Engine unavailable for this position.'
+                )}
+              </div>
+              {!isLive && (
+                <span className="hint" style={{ display: 'block', marginTop: 6 }}>
+                  Reviewing an earlier position — step to the latest move to keep
+                  playing.
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -514,26 +681,46 @@ export function PuzzlesPage() {
             <div className="card">
               <h3 style={{ marginTop: 0 }}>Moves</h3>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                {history.slice(1).map((h, i) => (
-                  <button
-                    key={`${i}-${h.san}`}
-                    className="btn secondary"
-                    style={{
-                      padding: '3px 8px',
-                      fontSize: 13,
-                      ...(viewIndex === i + 1
-                        ? {
-                            background: 'var(--accent)',
-                            color: 'var(--accent-ink)',
-                            borderColor: 'var(--accent)',
-                          }
-                        : {}),
-                    }}
-                    onClick={() => setViewIndex(i + 1)}
-                  >
-                    {h.san}
-                  </button>
-                ))}
+                {history.slice(1).map((h, i) => {
+                  const index = i + 1;
+                  // Moves past the solution are the user's own exploration.
+                  const isContinuation = solutionEnd > 0 && index > solutionEnd;
+                  return (
+                    <button
+                      key={`${i}-${h.san}`}
+                      className="btn secondary"
+                      style={{
+                        padding: '3px 8px',
+                        fontSize: 13,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        ...(isContinuation
+                          ? { borderStyle: 'dashed' as const }
+                          : {}),
+                        ...(viewIndex === index
+                          ? {
+                              background: 'var(--accent)',
+                              color: 'var(--accent-ink)',
+                              borderColor: 'var(--accent)',
+                            }
+                          : {}),
+                      }}
+                      title={
+                        isContinuation ? 'Played after the puzzle finished' : undefined
+                      }
+                      onClick={() => setViewIndex(index)}
+                    >
+                      {h.san}
+                      {h.classification && (
+                        <ClassificationIcon
+                          classification={h.classification}
+                          size={14}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

@@ -16,12 +16,19 @@ from ..schemas import (
     ExploreRequest,
     ExploreResponse,
     GameDetail,
+    MateLineMove,
+    MateLineRequest,
+    MateLineResponse,
     MoveDTO,
     PlayerStats,
     TurningPoint,
 )
 from ..services import settings_service as cfg
-from ..services.analysis_service import classify_single_move, start_analysis
+from ..services.analysis_service import (
+    build_mate_line,
+    classify_single_move,
+    start_analysis,
+)
 from ..services.engine import get_pool
 
 router = APIRouter(prefix="/api", tags=["analysis"])
@@ -199,6 +206,7 @@ async def explore(
             pv=after.pv_uci[:8],
             classification=label,
             cpl=cpl,
+            mate_in=after.mate_in,
         )
 
     # Plain position evaluation (no move context supplied).
@@ -214,4 +222,61 @@ async def explore(
         best_move_uci=result.best_move_uci,
         best_move_san=result.best_move_san,
         pv=result.pv_uci[:8],
+        mate_in=result.mate_in,
+    )
+
+
+@router.post("/mate-line", response_model=MateLineResponse)
+async def mate_line(
+    req: MateLineRequest, session: Session = Depends(get_app_session)
+) -> MateLineResponse:
+    """Return the engine's forced line from a position, extended until mate.
+
+    Backs the analyzer's "Show mate" playback. A single search only returns a
+    PV about as long as its depth, and the per-move PV cached with a game is
+    truncated anyway, so this walks the line and re-searches from wherever it
+    runs out until checkmate appears. Read-only: nothing is written to the
+    cached analysis.
+    """
+    try:
+        board = chess.Board(req.fen)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid FEN: {exc}") from exc
+    if not board.is_valid():
+        raise HTTPException(
+            status_code=400,
+            detail=f"Position is not legal ({board.status()!r}).",
+        )
+    if board.is_game_over():
+        raise HTTPException(
+            status_code=400, detail="The game is already over in that position."
+        )
+
+    path = cfg.resolve_stockfish_path(session)
+    depth = req.depth or cfg.resolve_explore_depth(session)
+    pool = get_pool(path)
+
+    try:
+        first = await pool.analyse(board, depth)
+        moves, reaches_mate = await build_mate_line(pool, board, depth)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503, detail=f"Engine unavailable: {exc}"
+        ) from exc
+
+    # Convert to SAN (and capture each resulting FEN) by replaying the line.
+    replay = board.copy()
+    out: list[MateLineMove] = []
+    for move in moves:
+        san = replay.san(move)
+        replay.push(move)
+        out.append(
+            MateLineMove(uci=move.uci(), san=san, fen_after=replay.fen())
+        )
+
+    return MateLineResponse(
+        fen=req.fen,
+        mate_in=first.mate_in,
+        moves=out,
+        reaches_mate=reaches_mate,
     )

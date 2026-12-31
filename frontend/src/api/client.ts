@@ -8,6 +8,7 @@ import type {
   GameDetail,
   GameSummary,
   ImportResponse,
+  MateLineResponse,
   PuzzleDTO,
   PuzzleResultResponse,
   PuzzleSolution,
@@ -98,6 +99,13 @@ export const api = {
         fen_before: params.fenBefore,
         move_uci: params.moveUci,
       }),
+    }),
+
+  /** The engine's forced line from a position, extended until checkmate. */
+  mateLine: (fen: string, depth?: number) =>
+    request<MateLineResponse>('/api/mate-line', {
+      method: 'POST',
+      body: JSON.stringify({ fen, depth }),
     }),
 
   // Explanations

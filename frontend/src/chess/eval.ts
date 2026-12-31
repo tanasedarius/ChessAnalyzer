@@ -30,3 +30,28 @@ export function whiteBarFraction(cp: number): number {
   // Keep a sliver visible at extremes.
   return Math.min(0.97, Math.max(0.03, p));
 }
+
+/**
+ * Forced-mate distance from the SIDE TO MOVE's point of view, or null.
+ *
+ * Positive = the side to move mates in N. Negative = it gets mated in N.
+ * Zero = it is checkmated right now, so there is no sequence left to play out
+ * (callers offering a "show the mate" action must treat 0 as nothing to show).
+ *
+ * The backend encodes a mate as `MATE_SCORE - distance` (see
+ * `score_to_cp_white`), which is lossless, so cached analysis rows yield the
+ * distance without needing a column of their own. Mirrors the Python helper
+ * `engine.mate_in_from_cp`.
+ */
+export function mateInFromCp(cp: number, whiteToMove: boolean): number | null {
+  if (!isMate(cp)) return null;
+  const distance = MATE_SCORE - Math.abs(cp);
+  const whiteMates = cp > 0;
+  return whiteMates === whiteToMove ? distance : -distance;
+}
+
+/** Side to move for a FEN, read straight off the active-colour field. */
+export function whiteToMoveFromFen(fen: string): boolean {
+  return fen.split(' ')[1] !== 'b';
+}
+

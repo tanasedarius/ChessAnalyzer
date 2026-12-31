@@ -133,6 +133,31 @@ class ExploreResponse(BaseModel):
     # Populated only when fen_before + move_uci were supplied.
     classification: str = ""
     cpl: int = 0
+    # Forced-mate distance in moves from the side-to-move's POV (positive = the
+    # side to move mates, negative = it gets mated). None when not a mate.
+    mate_in: int | None = None
+
+
+class MateLineRequest(BaseModel):
+    fen: str
+    depth: int | None = None
+
+
+class MateLineMove(BaseModel):
+    uci: str
+    san: str
+    # Position after this move, so the frontend can step through without
+    # re-deriving the line itself.
+    fen_after: str
+
+
+class MateLineResponse(BaseModel):
+    fen: str
+    mate_in: int | None
+    moves: list[MateLineMove]
+    # False when the search hit its budget before reaching mate; the caller
+    # still gets the best line found.
+    reaches_mate: bool
 
 
 # --------------------------------------------------------------------------- #

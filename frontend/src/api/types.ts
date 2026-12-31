@@ -119,6 +119,23 @@ export interface ExploreResponse {
   // Present only when the request supplied fen_before + move_uci.
   classification: Classification;
   cpl: number;
+  // Forced-mate distance from the side-to-move's POV; null when not a mate.
+  mate_in: number | null;
+}
+
+/** One move of a forced mating line, with the position it leads to. */
+export interface MateLineMove {
+  uci: string;
+  san: string;
+  fen_after: string;
+}
+
+export interface MateLineResponse {
+  fen: string;
+  mate_in: number | null;
+  moves: MateLineMove[];
+  /** False when the search ran out of budget before reaching mate. */
+  reaches_mate: boolean;
 }
 
 export interface ExplainResponse {

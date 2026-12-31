@@ -208,6 +208,58 @@ def ply_of(board: chess.Board) -> int:
     return base + (1 if board.turn == chess.WHITE else 2)
 
 
+# A mate line is a forced sequence, so the engine finds it quickly, but the PV
+# returned by one search is only ~depth plies long. Rather than guessing a depth
+# big enough for an M14 (27 plies), we walk the PV and re-analyse from wherever
+# it runs out, appending until the line actually ends in checkmate. That keeps
+# each individual search cheap and terminates on its own.
+MATE_LINE_MAX_PLIES = 60
+MATE_LINE_MAX_SEARCHES = 16
+
+
+async def build_mate_line(
+    pool: EnginePool, board: chess.Board, depth: int
+) -> tuple[list[chess.Move], bool]:
+    """Follow the engine's forced line until checkmate.
+
+    Returns (moves, reaches_mate). `reaches_mate` is False when the search ran
+    out of budget before a mate appeared, in which case the caller still gets
+    the best line found so far.
+    """
+    line: list[chess.Move] = []
+    walker = board.copy()
+
+    for _ in range(MATE_LINE_MAX_SEARCHES):
+        if walker.is_game_over():
+            break
+
+        result = await pool.analyse(walker, depth)
+        if not result.pv_uci:
+            break
+
+        advanced = False
+        for uci in result.pv_uci:
+            try:
+                move = chess.Move.from_uci(uci)
+            except ValueError:
+                break
+            if move not in walker.legal_moves:
+                break
+            walker.push(move)
+            line.append(move)
+            advanced = True
+            if walker.is_checkmate():
+                return line, True
+            if len(line) >= MATE_LINE_MAX_PLIES:
+                return line, False
+
+        # No usable move came back, so another search would just repeat itself.
+        if not advanced:
+            break
+
+    return line, walker.is_checkmate()
+
+
 async def classify_single_move(
     pool: EnginePool,
     board_before: chess.Board,
