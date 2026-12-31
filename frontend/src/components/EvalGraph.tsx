@@ -162,7 +162,8 @@ export function EvalGraph({
         Black better ▼
       </text>
 
-      {/* Error markers in classification colours. */}
+      {/* Marked moves (errors plus Brilliant/Great), each in its own
+          classification colour — see GRAPH_MARKED. */}
       {markers.map((p) => {
         const style =
           CLASS_STYLES[p.move.classification as keyof typeof CLASS_STYLES];

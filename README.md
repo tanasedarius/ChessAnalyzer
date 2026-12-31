@@ -11,6 +11,64 @@ Runs entirely on `localhost`, free to run, nothing deployed.
 
 ---
 
+# Easy: run with Docker (any OS)
+
+**The simplest way to run Chess Analyzer — nothing to install except Docker.**
+Everything (Python, Node, Stockfish, the 5,000-puzzle database) is inside the
+containers. Works the same on Windows, macOS and Linux.
+
+### 1. Install Docker Desktop
+<https://www.docker.com/products/docker-desktop/> — install it and start it.
+Wait until its whale icon says it is running.
+
+### 2. Get the project
+Either `git clone https://github.com/tanasedarius/ChessAnalyzer.git`, or use
+GitHub's green **Code → Download ZIP** button and unzip it.
+
+### 3. Add your AI key (optional)
+In the project folder, make a copy of `.env.example` and name the copy `.env`.
+
+- On Windows, right-click `.env.example` → Copy, then Paste, then rename to
+  `.env` (if Windows hides extensions, enable *View → File name extensions*).
+
+Open `.env` in Notepad and paste a **free** Gemini key after `GEMINI_API_KEY=`:
+
+```
+GEMINI_API_KEY=your-key-here
+```
+
+Get one at <https://aistudio.google.com/apikey> (free, no card needed).
+**You can skip this entirely** — leave it blank or don't create `.env` at all.
+Everything works without a key; only the "Explain this move" button is disabled.
+
+### 4. Start it
+Open a terminal **in the project folder** (on Windows: right-click the folder →
+*Open in Terminal*, or in Explorer type `cmd` in the address bar) and run:
+
+```bash
+docker compose up --build     # first time
+docker compose up             # every time after that
+```
+
+### 5. Open the app
+<http://localhost:8080>
+
+That's it. To stop it, press `Ctrl+C` in that terminal, or run
+`docker compose down`.
+
+> The first build downloads a few hundred MB and takes several minutes. Later
+> starts take a few seconds. Your imported games, analysis and puzzle progress
+> live in a Docker volume, so they survive restarts; `docker compose down -v`
+> would erase them.
+
+---
+
+# Developers: native setup (Arch Linux / CachyOS)
+
+Prefer running the servers directly? Follow the sections below.
+
+---
+
 ## 1. Prerequisites (Arch Linux / CachyOS)
 
 Install Stockfish, Python, and Node:
@@ -214,19 +272,27 @@ hard-codes them.
 
 ---
 
-## 9. Optional: one-command startup with Docker
+## 9. Docker details
 
-A `docker-compose.yml` is included **(optional — not required)**. It builds a
-backend image with Stockfish and a frontend dev server:
+See [**Easy: run with Docker**](#easy-run-with-docker-any-os) at the top for the
+step-by-step version. What the stack actually does:
 
-```bash
-docker compose up --build
-```
+| Service | Image | Port | Notes |
+| --- | --- | --- | --- |
+| `backend` | `python:3.12-slim` + Stockfish 17 | `8000` | API and engine. `/docs` for the OpenAPI UI. |
+| `frontend` | built with Node, served by `nginx:alpine` | `8080` | Serves the built SPA and proxies `/api` to `backend`. |
 
-Set `GEMINI_API_KEY` in your environment or `.env` first if you want AI
-explanations. The native setup above is the recommended path on Arch.
-
----
+- Stockfish is installed inside the backend image (Debian puts it at
+  `/usr/games/stockfish`, which is **not** on Docker's default `PATH` — the
+  image sets `STOCKFISH_PATH` to the absolute path).
+- The committed puzzle DB is baked into the image at `/puzzles/puzzles.db`,
+  deliberately outside `/data` so the volume cannot mask it.
+- The app DB lives on the named volume `app-data` at `/data/app.db`.
+- `docker-compose.yml` re-declares the path variables in `environment:` so that
+  a `.env` copied from `.env.example` (which carries *host* paths) cannot break
+  the container — `environment:` outranks `env_file:`.
+- The frontend is a production build behind nginx rather than the Vite dev
+  server: one port, no HMR websocket to misconfigure, and `/api` same-origin.
 
 ## 10. Project layout
 

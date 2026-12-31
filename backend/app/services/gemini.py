@@ -149,17 +149,52 @@ def _build_payload(prompt: str, *, thinking: bool) -> dict:
     }
 
 
-def _looks_invalid_argument(resp: httpx.Response) -> bool:
-    """True when a 400 is an INVALID_ARGUMENT complaint.
-
-    Used to decide whether dropping `thinkingConfig` is worth one retry.
-    """
+def _error_fields(resp: httpx.Response) -> tuple[str, str, str]:
+    """Pull (status, message, reason) out of a Google API error body."""
     try:
         error = (resp.json() or {}).get("error") or {}
-        status = str(error.get("status", ""))
-        message = str(error.get("message", ""))
     except ValueError:
-        status, message = "", resp.text[:300]
+        return "", resp.text[:300], ""
+    status = str(error.get("status", ""))
+    message = str(error.get("message", ""))
+    reason = ""
+    for detail in error.get("details") or []:
+        if isinstance(detail, dict) and detail.get("reason"):
+            reason = str(detail["reason"])
+            break
+    return status, message, reason
+
+
+def _looks_like_bad_key(resp: httpx.Response) -> bool:
+    """True when a 400 is really "your API key is wrong".
+
+    Google reports an invalid key as 400 INVALID_ARGUMENT with
+    reason=API_KEY_INVALID rather than as a 401, so it has to be recognised
+    here or it gets reported as a vague model/request problem.
+    """
+    _status, message, reason = _error_fields(resp)
+    if reason.upper() == "API_KEY_INVALID":
+        return True
+    return "api key not valid" in message.lower()
+
+
+def _looks_like_thinking_rejection(resp: httpx.Response) -> bool:
+    """True when a 400 is plausibly a `thinkingConfig` rejection.
+
+    Google gives nothing specific to match on here: a model that refuses the
+    field answers with a bare `INVALID_ARGUMENT` / "Request contains an invalid
+    argument." and no field name (verified against gemini-3.5-flash-lite, which
+    then succeeds the moment the field is dropped).
+
+    So the test is "generic invalid-argument, AND not the bad-key case" —
+    an invalid key is also reported as INVALID_ARGUMENT, and retrying that would
+    waste a request and then mis-report a key problem as a model problem. The
+    key check therefore has to come first, and does, both here and in
+    `_raise_for_status`.
+    """
+    if _looks_like_bad_key(resp):
+        return False
+    status, message, _reason = _error_fields(resp)
     haystack = f"{status} {message}".lower().replace("_", " ")
     return "invalid argument" in haystack
 
@@ -180,7 +215,10 @@ def _raise_for_status(
         raise GeminiError(
             "Gemini rate limit reached. Try again in a minute.", status=429
         )
-    if resp.status_code in (401, 403):
+    # An invalid key arrives as either 401/403 or 400 + API_KEY_INVALID.
+    if resp.status_code in (401, 403) or (
+        resp.status_code == 400 and _looks_like_bad_key(resp)
+    ):
         raise GeminiError(
             "Gemini rejected the API key (invalid, expired, or lacking access). "
             "Create a fresh key at https://aistudio.google.com/apikey and paste "
@@ -299,7 +337,7 @@ async def explain(api_key: str, prompt: str, model: str | None = None) -> str:
                 resp.status_code == 400
                 and thinking
                 and not thinking_fallback_used
-                and _looks_invalid_argument(resp)
+                and _looks_like_thinking_rejection(resp)
             ):
                 thinking_fallback_used = True
                 thinking = False

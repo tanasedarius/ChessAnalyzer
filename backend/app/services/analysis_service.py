@@ -47,6 +47,33 @@ async def start_analysis(game_id: str, stockfish_path: str, depth: int) -> bool:
     return True
 
 
+def reset_stale_analyses() -> int:
+    """Clear "running" rows left behind by a previous process.
+
+    Analyses live in an asyncio task inside this process and `_in_progress` is
+    in-memory, so a row still marked running at startup can only be a leftover
+    from a run that was interrupted. Such a row makes the analyzer show a
+    progress spinner forever with no way to restart, so it is reset to the
+    unanalysed state. Returns how many rows were cleared.
+    """
+    session = AppSession()
+    try:
+        stale = (
+            session.query(GameAnalysisMeta)
+            .filter(GameAnalysisMeta.status == "running")
+            .all()
+        )
+        for meta in stale:
+            meta.status = "none"
+            meta.progress = 0.0
+            meta.error = ""
+        if stale:
+            session.commit()
+        return len(stale)
+    finally:
+        session.close()
+
+
 def _set_meta(
     session, game_id: str, *, status: str | None = None,
     progress: float | None = None, depth: int | None = None, error: str | None = None,

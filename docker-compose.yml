@@ -1,35 +1,64 @@
-# OPTIONAL one-command startup. The native setup in the README is recommended
-# on Arch. This is provided only for convenience.
+# One-command startup for Chess Analyzer — works the same on Windows, macOS and
+# Linux with Docker Desktop installed.
 #
-#   docker compose up --build
+#   docker compose up --build     (first time)
+#   docker compose up             (afterwards)
 #
-# Backend on :8000 (with Stockfish baked in), frontend dev server on :5173.
+# Then open http://localhost:8080
+#
+# Still a single-user, local app: each person runs their own instance on their
+# own machine with their own Gemini key. Nothing here is a hosted deployment.
 services:
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      # Repo root, so the image can bake in the committed puzzle DB from data/.
+      context: .
+      dockerfile: backend/Dockerfile
+    # Optional: your own key goes in .env at the repo root. The file is
+    # gitignored; `required: false` means the app still starts without it (AI
+    # explanations are simply disabled).
+    env_file:
+      - path: .env
+        required: false
     environment:
-      STOCKFISH_PATH: stockfish
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      ANALYSIS_DEPTH: ${ANALYSIS_DEPTH:-18}
+      # These deliberately re-declare values the image already sets, because
+      # `environment:` outranks `env_file:`. A .env copied from .env.example
+      # carries host paths (STOCKFISH_PATH=stockfish, APP_DB_PATH=data/app.db)
+      # that are meaningless inside the container, and without these the user's
+      # .env would silently break the engine and the databases.
+      #
+      # Debian installs the engine to /usr/games, which is not on Docker's
+      # default PATH, so this is the absolute path.
+      STOCKFISH_PATH: /usr/games/stockfish
       APP_DB_PATH: /data/app.db
-      PUZZLE_DB_PATH: /data/puzzles.db
-      FRONTEND_ORIGIN: http://localhost:5173
+      PUZZLE_DB_PATH: /puzzles/puzzles.db
+      # The browser only ever talks to the frontend origin (nginx proxies /api),
+      # but keep CORS consistent with the published port anyway.
+      FRONTEND_ORIGIN: http://localhost:8080
     volumes:
-      # Persist the app DB and expose the committed puzzle DB.
-      - ./data:/data
+      # Named volume: imported games, analysis cache, settings and puzzle
+      # progress survive `docker compose down` and restarts.
+      - app-data:/data
+    # Exposed for direct API access and debugging (http://localhost:8000/docs).
+    # The frontend does NOT need this mapping; it reaches the backend over the
+    # compose network by service name.
     ports:
       - "8000:8000"
+    restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    # The Vite dev server proxies /api to the backend service.
-    environment:
-      VITE_PROXY_TARGET: http://backend:8000
     ports:
-      - "5173:5173"
+      # The one URL to open: http://localhost:8080
+      - "8080:80"
     depends_on:
-      - backend
+      backend:
+        # nginx resolves the `backend` upstream when it starts, so wait until the
+        # backend actually answers before bringing it up.
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  app-data:

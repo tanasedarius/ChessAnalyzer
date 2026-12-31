@@ -1,0 +1,33 @@
+# Build context for the BACKEND image (context is the repo root so the image can
+# copy the committed puzzle DB from data/). Keep the context small and never ship
+# secrets or host-built artifacts.
+
+.git
+.gitignore
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+
+# Secrets: only .env.example is ever committed, and the real .env is passed to
+# containers via compose env_file — it must not be baked into an image layer.
+.env
+.env.*
+!.env.example
+
+# The frontend has its own image and its own .dockerignore.
+frontend
+
+# Host-local databases: the app DB lives on a named volume, not in the image.
+data/app.db
+data/app.db-journal
+data/app.db-wal
+data/app.db-shm
+
+# Large raw download the puzzle importer may leave behind.
+scripts/lichess_db_puzzle.csv
+scripts/lichess_db_puzzle.csv.zst
+
+README.md
+docker-compose.yml

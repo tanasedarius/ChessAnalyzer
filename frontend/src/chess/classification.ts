@@ -46,8 +46,18 @@ export const CLASS_ORDER: Exclude<Classification, ''>[] = [
   'Blunder',
 ];
 
-// Classifications worth marking on the eval graph (B3) — the error ladder.
+// Classifications worth a dot on the eval graph: the error ladder plus the two
+// standout good moves, so a game's turning points read at a glance in both
+// directions. Each dot draws in its own CLASS_STYLES colour, so the teal
+// Brilliant and blue Great are immediately distinguishable from the
+// yellow/orange/red errors.
+//
+// Book is deliberately NOT marked: it applies to most opening moves, so dotting
+// it would smear a dozen markers across the first third of every graph and bury
+// the moves that actually matter.
 export const GRAPH_MARKED: Exclude<Classification, ''>[] = [
+  'Brilliant',
+  'Great',
   'Inaccuracy',
   'Mistake',
   'Miss',

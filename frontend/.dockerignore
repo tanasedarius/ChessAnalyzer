@@ -1,0 +1,8 @@
+# Build context for the FRONTEND image.
+# Crucially excludes node_modules: copying the host's would both bloat the
+# context and overwrite the platform-correct modules installed in the image.
+node_modules
+dist
+.env
+.env.*
+.git
