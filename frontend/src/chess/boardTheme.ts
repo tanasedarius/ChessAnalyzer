@@ -14,6 +14,9 @@ export const LAST_MOVE_HIGHLIGHT: Record<string, string | number> = {
   backgroundColor: 'rgba(255, 255, 51, 0.45)',
 };
 
+// Colour of the "best move" suggestion arrow, in chess.com's teal-green.
+export const BEST_MOVE_ARROW_COLOR = 'rgba(26, 170, 134, 0.85)';
+
 // How long react-chessboard animates a programmatic position change (ms).
 // Puzzle replies rely on this to slide instead of teleport.
 export const ANIMATION_MS = 220;

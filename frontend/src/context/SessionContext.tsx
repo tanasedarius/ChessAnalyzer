@@ -31,6 +31,8 @@ export interface GamesBrowseState {
 export interface AnalyzerViewState {
   ply: number;
   flipped: boolean;
+  /** Whether the "best move" suggestion arrow is switched on. */
+  showBestArrow: boolean;
 }
 
 const EMPTY_BROWSE: GamesBrowseState = {

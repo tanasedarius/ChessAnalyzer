@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Chessboard } from 'react-chessboard';
-import type { Square } from 'react-chessboard/dist/chessboard/types';
+import type { Arrow, Square } from 'react-chessboard/dist/chessboard/types';
 import { Chess } from 'chess.js';
 import { api, ApiError } from '../api/client';
 import type {
@@ -15,6 +15,7 @@ import { classStyle } from '../chess/classification';
 import { formatEval } from '../chess/eval';
 import {
   ANIMATION_MS,
+  BEST_MOVE_ARROW_COLOR,
   BOARD_STYLE,
   DARK_SQUARE,
   LAST_MOVE_HIGHLIGHT,
@@ -51,6 +52,10 @@ export function AnalyzerPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [flipped, setFlipped] = useState(() => restoredView.current?.flipped ?? false);
+  // chess.com-style "the best move was…" arrow. On by default.
+  const [showBestArrow, setShowBestArrow] = useState(
+    () => restoredView.current?.showBestArrow ?? true,
+  );
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
 
@@ -116,8 +121,8 @@ export function AnalyzerPage() {
 
   // Remember where we were, so a tab switch and return restores it.
   useEffect(() => {
-    if (id) putView(id, { ply: nav.ply, flipped });
-  }, [id, nav.ply, flipped, putView]);
+    if (id) putView(id, { ply: nav.ply, flipped, showBestArrow });
+  }, [id, nav.ply, flipped, showBestArrow, putView]);
 
   // Point the Games tab at this analysis while it is open.
   useEffect(() => {
@@ -345,6 +350,34 @@ export function AnalyzerPage() {
 
   const currentStyle = classStyle(currentMove?.classification ?? '');
 
+  // "Best move" suggestion arrow, chess.com-style.
+  //  * Mainline: the engine's best move from the position BEFORE the move at
+  //    this ply — i.e. "you played X, the best move was Y". Suppressed when the
+  //    played move already WAS the best move, at the start position, and before
+  //    the game has been analysed (no best-move data exists yet).
+  //  * Explore: the best continuation from the position now on the board. Held
+  //    back while a request is in flight, since `exploreInfo` still describes
+  //    the previous position and the arrow would point at the wrong squares.
+  // Arrow squares are absolute; react-chessboard maps them through the current
+  // board orientation, so flipping needs no special handling here.
+  const bestArrows: Arrow[] = [];
+  if (showBestArrow) {
+    if (exploring) {
+      if (!exploreThinking && exploreInfo?.best_move_uci) {
+        const arrow = arrowFromUci(exploreInfo.best_move_uci);
+        if (arrow) bestArrows.push(arrow);
+      }
+    } else if (
+      hasAnalysis &&
+      nav.ply > 0 &&
+      currentMove?.best_move_uci &&
+      currentMove.uci !== currentMove.best_move_uci
+    ) {
+      const arrow = arrowFromUci(currentMove.best_move_uci);
+      if (arrow) bestArrows.push(arrow);
+    }
+  }
+
   return (
     <div>
       <div
@@ -385,6 +418,7 @@ export function AnalyzerPage() {
                 arePiecesDraggable
                 onPieceDrop={onPieceDrop}
                 customSquareStyles={squareStyles}
+                customArrows={bestArrows}
                 customBoardStyle={BOARD_STYLE}
                 customLightSquareStyle={LIGHT_SQUARE}
                 customDarkSquareStyle={DARK_SQUARE}
@@ -416,6 +450,23 @@ export function AnalyzerPage() {
             {navButton('⏭', nav.end)}
             <button className="btn secondary" onClick={() => setFlipped((f) => !f)}>
               ⇅ Flip
+            </button>
+            <button
+              className="btn secondary"
+              onClick={() => setShowBestArrow((v) => !v)}
+              aria-pressed={showBestArrow}
+              title={
+                showBestArrow
+                  ? 'Hide the engine\'s best-move arrow'
+                  : 'Show the engine\'s best-move arrow'
+              }
+              style={
+                showBestArrow
+                  ? { borderColor: BEST_MOVE_ARROW_COLOR, color: BEST_MOVE_ARROW_COLOR }
+                  : undefined
+              }
+            >
+              ➔ Best move arrow: {showBestArrow ? 'on' : 'off'}
             </button>
             {exploring && (
               <button className="btn" onClick={exitExplore}>
@@ -578,6 +629,19 @@ export function AnalyzerPage() {
       </div>
     </div>
   );
+}
+
+// Accepts only well-formed algebraic squares, so the cast to the library's
+// `Square` literal union below is safe for values coming off the wire.
+const SQUARE_PATTERN = /^[a-h][1-8]$/;
+
+/** Turn a UCI move ("e2e4", "e7e8q") into a board arrow, or null if unusable. */
+function arrowFromUci(uci: string): Arrow | null {
+  if (uci.length < 4) return null;
+  const from = uci.slice(0, 2);
+  const to = uci.slice(2, 4);
+  if (!SQUARE_PATTERN.test(from) || !SQUARE_PATTERN.test(to)) return null;
+  return [from as Square, to as Square, BEST_MOVE_ARROW_COLOR];
 }
 
 // Build the move list from analysed moves when available, else from the raw PGN
