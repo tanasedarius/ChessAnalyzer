@@ -164,6 +164,24 @@ export interface SettingsDTO {
   gemini_models: string[];
   puzzle_min_rating: number | null;
   puzzle_max_rating: number | null;
+
+  // Appearance
+  app_theme: string;
+  board_theme: string;
+  show_coordinates: boolean;
+  animation_ms: number;
+
+  // Sound
+  sound_enabled: boolean;
+  sound_volume: number;
+
+  // Analyzer behaviour
+  best_move_arrow: boolean;
+  auto_analyze: boolean;
+  explore_depth: number;
+
+  // Puzzles — empty array means every category is eligible.
+  puzzle_categories: string[];
 }
 
 export interface SettingsUpdate {
@@ -174,6 +192,20 @@ export interface SettingsUpdate {
   gemini_model?: string;
   puzzle_min_rating?: number;
   puzzle_max_rating?: number;
+
+  app_theme?: string;
+  board_theme?: string;
+  show_coordinates?: boolean;
+  animation_ms?: number;
+
+  sound_enabled?: boolean;
+  sound_volume?: number;
+
+  best_move_arrow?: boolean;
+  auto_analyze?: boolean;
+  explore_depth?: number;
+
+  puzzle_categories?: string[];
 }
 
 export interface ConnectionTest {

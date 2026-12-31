@@ -1,8 +1,40 @@
 // Shared react-chessboard styling so the analyzer and the puzzle trainer look
-// identical. The square colours are the familiar green/cream pairing used by
-// chess.com's default board.
-export const LIGHT_SQUARE = { backgroundColor: '#ebecd0' };
-export const DARK_SQUARE = { backgroundColor: '#779556' };
+// identical.
+
+/** A board square-colour pairing, chess.com-style. */
+export interface BoardTheme {
+  label: string;
+  light: string;
+  dark: string;
+}
+
+// Square colours only — react-chessboard takes these as props, not CSS, so they
+// live here rather than in styles.css. "green" reproduces the original board.
+export const BOARD_THEMES: Record<string, BoardTheme> = {
+  green: { label: 'Green', light: '#ebecd0', dark: '#779556' },
+  brown: { label: 'Brown / Wood', light: '#f0d9b5', dark: '#b58863' },
+  blue: { label: 'Blue', light: '#dee3e6', dark: '#8ca2ad' },
+  gray: { label: 'Gray', light: '#dcdcdc', dark: '#909090' },
+};
+
+export const DEFAULT_BOARD_THEME = 'green';
+
+/** Resolve a stored theme name, falling back to the default if unknown. */
+export function boardTheme(name: string | undefined): BoardTheme {
+  return BOARD_THEMES[name ?? ''] ?? BOARD_THEMES[DEFAULT_BOARD_THEME];
+}
+
+/** The two square styles react-chessboard expects, for a theme name. */
+export function squareStylesFor(name: string | undefined): {
+  light: { backgroundColor: string };
+  dark: { backgroundColor: string };
+} {
+  const theme = boardTheme(name);
+  return {
+    light: { backgroundColor: theme.light },
+    dark: { backgroundColor: theme.dark },
+  };
+}
 
 export const BOARD_STYLE: Record<string, string | number> = {
   borderRadius: '4px',
@@ -17,6 +49,6 @@ export const LAST_MOVE_HIGHLIGHT: Record<string, string | number> = {
 // Colour of the "best move" suggestion arrow, in chess.com's teal-green.
 export const BEST_MOVE_ARROW_COLOR = 'rgba(26, 170, 134, 0.85)';
 
-// How long react-chessboard animates a programmatic position change (ms).
-// Puzzle replies rely on this to slide instead of teleport.
+// Fallback animation duration (ms) when settings have not loaded yet. The
+// effective value comes from the user's "Board animation speed" setting.
 export const ANIMATION_MS = 220;

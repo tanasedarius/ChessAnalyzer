@@ -151,7 +151,49 @@ the **Creative Commons CC0** (public domain) license. Thanks, Lichess.
 
 ---
 
-## 7. Move classification — an approximation
+## 7. Customization (Settings screen)
+
+Every preference below lives in the app DB's generic `settings` table, so it
+survives a restart. Defaults reproduce the app's original behaviour exactly, so
+an untouched install looks and behaves as it always did.
+
+**Appearance**
+- *App theme*: `Dark` (default), `Midnight`, `Slate`. Implemented as CSS
+  variable sets in `frontend/src/styles.css` keyed on `data-theme`, so adding a
+  theme means adding one variable block.
+- *Board theme*: `Green` (default), `Brown / Wood`, `Blue`, `Gray` — square
+  colour pairs in `frontend/src/chess/boardTheme.ts`, applied to the analyzer
+  and puzzle boards alike.
+- *Show coordinates* and *Board animation speed* (0–600 ms).
+- A live board preview sits beside these controls.
+
+**Sound** — on/off plus a volume slider, with a "Test sound" button.
+Effects cover move, capture, check, castle, promotion, game end, and puzzle
+correct/wrong.
+
+> **No audio files are shipped.** Every effect is synthesised at runtime with
+> the Web Audio API (short oscillator envelopes in
+> `frontend/src/audio/sounds.ts`). That means no asset licensing question at
+> all, and in particular **none of chess.com's audio is used**. Sound starts
+> only on a real user action, so nothing trips browser autoplay policies.
+
+**Analyzer behaviour**
+- *Best-move arrow default* — the analyzer's toolbar toggle still wins per game.
+- *Auto-analyze on open* (default off) — starts Stockfish as soon as you open an
+  unanalysed game.
+- *Explore depth* (6–20, default 12) — depth used when you play your own moves
+  on the analyzer board, including the move-type badge there.
+
+**Puzzles** — the rating window plus a category filter controlling which
+categories the "All" tab draws from.
+
+**Piece sets** are not offered: `react-chessboard` bundles exactly one piece set
+and its `customPieces` prop expects you to supply your own artwork, so a
+selector would mean committing third-party piece images of uncertain licence.
+
+---
+
+## 8. Move classification — an approximation
 
 chess.com's exact move-classification formula is **closed and unpublished**.
 This app uses a **documented approximation** that mirrors chess.com's *labels*
@@ -172,7 +214,7 @@ hard-codes them.
 
 ---
 
-## 8. Optional: one-command startup with Docker
+## 9. Optional: one-command startup with Docker
 
 A `docker-compose.yml` is included **(optional — not required)**. It builds a
 backend image with Stockfish and a frontend dev server:
@@ -186,7 +228,7 @@ explanations. The native setup above is the recommended path on Arch.
 
 ---
 
-## 9. Project layout
+## 10. Project layout
 
 ```
 backend/     FastAPI app, Stockfish wrapper, chess.com + Gemini clients, SQLite
@@ -198,7 +240,7 @@ scripts/     import_puzzles.py (one-time, re-runnable puzzle import)
 data/        puzzles.db (committed) + app.db (created on first run, gitignored)
 ```
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 - **"Stockfish binary not found"** — install it (`sudo pacman -S stockfish`) or
   set the correct path in Settings; use the Test connection button.

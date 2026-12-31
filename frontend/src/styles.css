@@ -57,6 +57,57 @@
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
+/* ---------------- Alternative app themes ----------------
+   Each theme overrides only the surface/text/accent variables, so adding one is
+   a matter of adding a variable set here — nothing else in the app changes.
+   `data-theme` is set on <html> by SettingsProvider. "dark" is :root above. */
+
+/* Midnight: cooler, deeper blues. */
+[data-theme='midnight'] {
+  --bg: #11151c;
+  --panel: #1b2230;
+  --panel-2: #232c3d;
+  --panel-3: #2d384c;
+  --border: #38455c;
+  --border-strong: #4c5c78;
+
+  --text: #f0f4fa;
+  --text-soft: #d2dbe9;
+  --muted: #9babc4;
+
+  --accent: #4d9be6;
+  --accent-hover: #67abef;
+  --accent-ink: #06182b;
+
+  --graph-field: #3c4a61;
+  --graph-line: #8fa2bd;
+  --graph-equality: #b4c3d8;
+  --graph-halo: #11151c;
+}
+
+/* Slate: neutral grey, slightly lighter panels than Dark. */
+[data-theme='slate'] {
+  --bg: #1a1d21;
+  --panel: #262a30;
+  --panel-2: #30353c;
+  --panel-3: #3b424a;
+  --border: #49505a;
+  --border-strong: #5f6874;
+
+  --text: #f2f4f7;
+  --text-soft: #d7dbe1;
+  --muted: #a3abb6;
+
+  --accent: #7fb2a0;
+  --accent-hover: #93c4b2;
+  --accent-ink: #0d1f19;
+
+  --graph-field: #4a525c;
+  --graph-line: #99a3af;
+  --graph-equality: #bcc5d0;
+  --graph-halo: #1a1d21;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -546,7 +597,26 @@ code {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 560px;
+  /* Wide enough for the Appearance section's board preview beside its controls. */
+  max-width: 760px;
+}
+
+/* Each settings section stacks its fields with the same rhythm as the form. */
+.settings-form section.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Checkbox rows read as one line rather than a stacked label. */
+.field label > input[type='checkbox'] {
+  margin-right: 4px;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+
+.field input[type='range'] {
+  accent-color: var(--accent);
 }
 
 .field {

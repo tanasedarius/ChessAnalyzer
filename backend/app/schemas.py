@@ -203,6 +203,24 @@ class SettingsDTO(BaseModel):
     puzzle_min_rating: int | None
     puzzle_max_rating: int | None
 
+    # Appearance
+    app_theme: str
+    board_theme: str
+    show_coordinates: bool
+    animation_ms: int
+
+    # Sound
+    sound_enabled: bool
+    sound_volume: int
+
+    # Analyzer behaviour
+    best_move_arrow: bool
+    auto_analyze: bool
+    explore_depth: int
+
+    # Puzzles
+    puzzle_categories: list[str]  # empty = all categories
+
 
 class SettingsUpdate(BaseModel):
     default_username: str | None = None
@@ -212,6 +230,20 @@ class SettingsUpdate(BaseModel):
     gemini_model: str | None = None
     puzzle_min_rating: int | None = None
     puzzle_max_rating: int | None = None
+
+    app_theme: str | None = None
+    board_theme: str | None = None
+    show_coordinates: bool | None = None
+    animation_ms: int | None = None
+
+    sound_enabled: bool | None = None
+    sound_volume: int | None = None
+
+    best_move_arrow: bool | None = None
+    auto_analyze: bool | None = None
+    explore_depth: int | None = None
+
+    puzzle_categories: list[str] | None = None
 
 
 class ConnectionTest(BaseModel):

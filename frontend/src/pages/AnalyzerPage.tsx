@@ -14,13 +14,12 @@ import { parsePgn } from '../chess/pgn';
 import { classStyle } from '../chess/classification';
 import { formatEval } from '../chess/eval';
 import {
-  ANIMATION_MS,
   BEST_MOVE_ARROW_COLOR,
   BOARD_STYLE,
-  DARK_SQUARE,
   LAST_MOVE_HIGHLIGHT,
-  LIGHT_SQUARE,
 } from '../chess/boardTheme';
+import { useBoardPreferences, useSound } from '../hooks/useAppPreferences';
+import { soundForSan } from '../audio/sounds';
 import { EvalBar } from '../components/EvalBar';
 import { EvalGraph } from '../components/EvalGraph';
 import { MoveList } from '../components/MoveList';
@@ -29,6 +28,7 @@ import { ClassificationIcon } from '../components/ClassificationIcon';
 import { GameSummary } from '../components/GameSummary';
 import { useGameNavigation } from '../hooks/useGameNavigation';
 import { useSession } from '../context/SessionContext';
+import { useSettings } from '../context/SettingsContext';
 import { Spinner } from '../components/Spinner';
 
 const POLL_MS = 1200;
@@ -44,6 +44,9 @@ interface ExploreMove {
 export function AnalyzerPage() {
   const { id = '' } = useParams();
   const { getGame, putGame, getView, putView, setLastGameRoute } = useSession();
+  const { settings } = useSettings();
+  const board = useBoardPreferences();
+  const playSoundEffect = useSound();
 
   // Seed from the session cache so returning from another tab renders the game
   // immediately instead of flashing a spinner and resetting to move 0.
@@ -52,10 +55,12 @@ export function AnalyzerPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [flipped, setFlipped] = useState(() => restoredView.current?.flipped ?? false);
-  // chess.com-style "the best move was…" arrow. On by default.
+  // chess.com-style "the best move was…" arrow. Its default comes from the
+  // Settings screen; a per-game toggle still overrides it for this session.
   const [showBestArrow, setShowBestArrow] = useState(
     () => restoredView.current?.showBestArrow ?? true,
   );
+  const arrowDefaultApplied = useRef(restoredView.current != null);
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
 
@@ -124,6 +129,13 @@ export function AnalyzerPage() {
     if (id) putView(id, { ply: nav.ply, flipped, showBestArrow });
   }, [id, nav.ply, flipped, showBestArrow, putView]);
 
+  // Adopt the configured default the first time settings land for this game.
+  useEffect(() => {
+    if (arrowDefaultApplied.current || !settings) return;
+    setShowBestArrow(settings.best_move_arrow);
+    arrowDefaultApplied.current = true;
+  }, [settings]);
+
   // Point the Games tab at this analysis while it is open.
   useEffect(() => {
     if (id) setLastGameRoute(`/game/${id}`);
@@ -168,6 +180,19 @@ export function AnalyzerPage() {
     }
   };
 
+  // Auto-analyze on open, when enabled. Guarded by a ref so it fires once per
+  // mount and never re-triggers while an analysis is already running or done.
+  const autoAnalyzeTried = useRef(false);
+  useEffect(() => {
+    if (autoAnalyzeTried.current) return;
+    if (!settings?.auto_analyze || !game) return;
+    if (game.analysis_status !== 'none') return;
+    autoAnalyzeTried.current = true;
+    void startAnalysis();
+    // startAnalysis is stable enough for this one-shot; see the ref guard.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings?.auto_analyze, game]);
+
   // Map ply -> analysed move (if available).
   const movesByPly = useMemo(() => {
     const m = new Map<number, MoveDTO>();
@@ -180,6 +205,19 @@ export function AnalyzerPage() {
     setExplainText(null);
     setExplainError(null);
   }, [nav.ply]);
+
+  // Sound the move you navigate onto. The ref skips the very first render so
+  // restoring a remembered ply on mount is silent — only user-driven steps make
+  // noise, which also keeps us on the right side of autoplay policies.
+  const lastSoundedPly = useRef<number | null>(null);
+  useEffect(() => {
+    const previous = lastSoundedPly.current;
+    lastSoundedPly.current = nav.ply;
+    if (previous === null || previous === nav.ply) return;
+    if (exploring || nav.ply === 0 || !replay) return;
+    const landed = replay.plies[nav.ply - 1];
+    if (landed) playSoundEffect(soundForSan(landed.san));
+  }, [nav.ply, exploring, replay, playSoundEffect]);
 
   // Current board FEN and eval for the mainline.
   const mainlineFen = replay?.fenAt(nav.ply) ?? new Chess().fen();
@@ -255,6 +293,7 @@ export function AnalyzerPage() {
     }
 
     const newFen = chess.fen();
+    playSoundEffect(soundForSan(san));
     const entry: ExploreMove = {
       san,
       from: sourceSquare,
@@ -420,9 +459,10 @@ export function AnalyzerPage() {
                 customSquareStyles={squareStyles}
                 customArrows={bestArrows}
                 customBoardStyle={BOARD_STYLE}
-                customLightSquareStyle={LIGHT_SQUARE}
-                customDarkSquareStyle={DARK_SQUARE}
-                animationDuration={ANIMATION_MS}
+                customLightSquareStyle={board.lightSquare}
+                customDarkSquareStyle={board.darkSquare}
+                animationDuration={board.animationMs}
+                showBoardNotation={board.showCoordinates}
               />
               {/* Classification badge on the destination square of whichever
                   move produced the position on screen. */}

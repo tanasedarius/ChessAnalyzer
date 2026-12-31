@@ -69,8 +69,14 @@ def pick_puzzle(
     hard_min: int | None = None,
     hard_max: int | None = None,
     exclude: set[str] | None = None,
+    allowed_categories: list[str] | None = None,
 ) -> Puzzle | None:
-    """Pick a random puzzle near the target rating, widening the window if needed."""
+    """Pick a random puzzle near the target rating, widening the window if needed.
+
+    `allowed_categories` restricts the pool to the user's chosen categories; an
+    empty or None value means every category is eligible. It applies on top of
+    `category`, which selects one specific bucket.
+    """
     exclude = exclude or set()
     lo = int(target_rating - window)
     hi = int(target_rating + window)
@@ -83,6 +89,8 @@ def pick_puzzle(
         stmt = select(Puzzle).where(Puzzle.rating >= lo, Puzzle.rating <= hi)
         if category and category != OVERALL:
             stmt = stmt.where(Puzzle.category == category)
+        elif allowed_categories:
+            stmt = stmt.where(Puzzle.category.in_(allowed_categories))
         if exclude:
             stmt = stmt.where(Puzzle.id.notin_(exclude))
         # Random ordering via SQLite's random().
@@ -94,10 +102,12 @@ def pick_puzzle(
         lo -= window
         hi += window
 
-    # Last resort: any puzzle in the category.
+    # Last resort: any puzzle in the category (still honouring the filter).
     stmt = select(Puzzle)
     if category and category != OVERALL:
         stmt = stmt.where(Puzzle.category == category)
+    elif allowed_categories:
+        stmt = stmt.where(Puzzle.category.in_(allowed_categories))
     return session.execute(stmt.order_by(func.random()).limit(1)).scalars().first()
 
 

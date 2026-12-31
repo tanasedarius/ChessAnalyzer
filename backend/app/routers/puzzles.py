@@ -63,6 +63,7 @@ def next_puzzle(
         hard_min=hard_min,
         hard_max=hard_max,
         exclude=exclude_ids,
+        allowed_categories=cfg.resolve_puzzle_categories(app_session),
     )
     if puzzle is None:
         raise HTTPException(status_code=404, detail="No matching puzzle found.")

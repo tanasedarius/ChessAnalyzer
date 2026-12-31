@@ -26,9 +26,6 @@ from ..services.engine import get_pool
 
 router = APIRouter(prefix="/api", tags=["analysis"])
 
-# A lighter depth for live explore-mode evaluation so dragging pieces feels snappy.
-EXPLORE_DEFAULT_DEPTH = 12
-
 
 def _move_dto(m: MoveAnalysis) -> MoveDTO:
     return MoveDTO(
@@ -164,7 +161,8 @@ async def explore(
         )
 
     path = cfg.resolve_stockfish_path(session)
-    depth = req.depth or EXPLORE_DEFAULT_DEPTH
+    # Explore depth is user-configurable; an explicit request value still wins.
+    depth = req.depth or cfg.resolve_explore_depth(session)
     pool = get_pool(path)
 
     # Classify the played move when we were told what it was.

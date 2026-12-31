@@ -3,13 +3,9 @@ import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { api, ApiError } from '../api/client';
 import type { PuzzleDTO, RatingDTO } from '../api/types';
-import {
-  ANIMATION_MS,
-  BOARD_STYLE,
-  DARK_SQUARE,
-  LAST_MOVE_HIGHLIGHT,
-  LIGHT_SQUARE,
-} from '../chess/boardTheme';
+import { BOARD_STYLE, LAST_MOVE_HIGHLIGHT } from '../chess/boardTheme';
+import { useBoardPreferences, useSound } from '../hooks/useAppPreferences';
+import { soundForSan } from '../audio/sounds';
 import { Spinner } from '../components/Spinner';
 
 // 'intro' = the puzzle's opening opponent move is animating in; the board is
@@ -47,6 +43,9 @@ function uciToMove(uci: string): { from: string; to: string; promotion?: string 
 }
 
 export function PuzzlesPage() {
+  const board = useBoardPreferences();
+  const playSoundEffect = useSound();
+
   const [categories, setCategories] = useState<string[]>([]);
   const [category, setCategory] = useState<string>('');
   const [ratings, setRatings] = useState<RatingDTO[]>([]);
@@ -119,12 +118,13 @@ export function PuzzlesPage() {
             to: mv.to,
           },
         ]);
+        playSoundEffect(soundForSan(mv.san));
         return true;
       } catch {
         return false;
       }
     },
-    [applyHistory],
+    [applyHistory, playSoundEffect],
   );
 
   const loadRatings = useCallback(async () => {
@@ -278,6 +278,7 @@ export function PuzzlesPage() {
       // revealed. The first wrong move books the loss for rating purposes.
       setMessage('Not quite — try again.');
       setMessageKind('retry');
+      playSoundEffect('puzzleWrong');
       if (!erred) {
         setErred(true);
         void recordResult(false);
@@ -295,6 +296,7 @@ export function PuzzlesPage() {
           : 'Solved!',
       );
       setMessageKind('correct');
+      playSoundEffect('puzzleCorrect');
       completePuzzle();
       return true;
     }
@@ -412,9 +414,10 @@ export function PuzzlesPage() {
               onPieceDrop={onDrop}
               customSquareStyles={squareStyles}
               customBoardStyle={BOARD_STYLE}
-              customLightSquareStyle={LIGHT_SQUARE}
-              customDarkSquareStyle={DARK_SQUARE}
-              animationDuration={ANIMATION_MS}
+              customLightSquareStyle={board.lightSquare}
+              customDarkSquareStyle={board.darkSquare}
+              animationDuration={board.animationMs}
+              showBoardNotation={board.showCoordinates}
             />
           )}
 

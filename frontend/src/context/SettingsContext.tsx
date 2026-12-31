@@ -41,6 +41,20 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  // Apply the app theme to <html> so the CSS variable sets in styles.css take
+  // over. Doing it here means a theme change propagates the moment settings
+  // reload, with no page refresh. "dark" is the :root default, so it needs no
+  // attribute.
+  useEffect(() => {
+    const theme = settings?.app_theme ?? 'dark';
+    const root = document.documentElement;
+    if (theme && theme !== 'dark') {
+      root.dataset.theme = theme;
+    } else {
+      delete root.dataset.theme;
+    }
+  }, [settings?.app_theme]);
+
   const value = useMemo(
     () => ({ settings, loading, error, refresh }),
     [settings, loading, error, refresh],
