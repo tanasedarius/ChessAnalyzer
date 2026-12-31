@@ -21,7 +21,7 @@ from ..schemas import (
     TurningPoint,
 )
 from ..services import settings_service as cfg
-from ..services.analysis_service import start_analysis
+from ..services.analysis_service import classify_single_move, start_analysis
 from ..services.engine import get_pool
 
 router = APIRouter(prefix="/api", tags=["analysis"])
@@ -144,15 +144,66 @@ def analysis_status(
 async def explore(
     req: ExploreRequest, session: Session = Depends(get_app_session)
 ) -> ExploreResponse:
-    """Evaluate an arbitrary position for explore/replay mode (lighter depth)."""
+    """Evaluate an arbitrary position for explore/replay mode (lighter depth).
+
+    When `fen_before` and `move_uci` are supplied, the move that produced the
+    position is also classified with the same rules as full-game analysis, so
+    explored moves get a move-type badge. Nothing here touches the cached
+    mainline analysis — no rows are written.
+    """
     try:
         board = chess.Board(req.fen)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid FEN: {exc}") from exc
+    # chess.Board parses positions that are illegal (e.g. the side not to move
+    # left in check). Stockfish EXITS when handed one, so screen it out here.
+    if not board.is_valid():
+        raise HTTPException(
+            status_code=400,
+            detail=f"Position is not legal ({board.status()!r}).",
+        )
 
     path = cfg.resolve_stockfish_path(session)
     depth = req.depth or EXPLORE_DEFAULT_DEPTH
     pool = get_pool(path)
+
+    # Classify the played move when we were told what it was.
+    if req.fen_before and req.move_uci:
+        try:
+            board_before = chess.Board(req.fen_before)
+            move = chess.Move.from_uci(req.move_uci)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Invalid position or move: {exc}"
+            ) from exc
+        if not board_before.is_valid():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Starting position is not legal ({board_before.status()!r}).",
+            )
+        if move not in board_before.legal_moves:
+            raise HTTPException(
+                status_code=400, detail="Move is not legal in that position."
+            )
+        try:
+            label, cpl, _before, after = await classify_single_move(
+                pool, board_before, move, depth
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503, detail=f"Engine unavailable: {exc}"
+            ) from exc
+        return ExploreResponse(
+            fen=req.fen,
+            eval_cp=after.score_cp,
+            best_move_uci=after.best_move_uci,
+            best_move_san=after.best_move_san,
+            pv=after.pv_uci[:8],
+            classification=label,
+            cpl=cpl,
+        )
+
+    # Plain position evaluation (no move context supplied).
     try:
         result = await pool.analyse(board, depth)
     except Exception as exc:

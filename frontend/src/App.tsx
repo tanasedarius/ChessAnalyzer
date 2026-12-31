@@ -1,16 +1,27 @@
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { GamesPage } from './pages/GamesPage';
 import { AnalyzerPage } from './pages/AnalyzerPage';
 import { PuzzlesPage } from './pages/PuzzlesPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { useSession } from './context/SessionContext';
 
 export function App() {
+  const { lastGameRoute } = useSession();
+  const { pathname } = useLocation();
+
+  // The Games tab behaves like a section, not a fixed link: while a game is
+  // open it returns to that analysis, so a detour through Settings/Puzzles does
+  // not throw away an in-progress analysis. The analyzer's "Back to games" link
+  // clears it when the user actually wants the list.
+  const gamesTarget = lastGameRoute ?? '/';
+  const gamesActive = pathname === '/' || pathname.startsWith('/game/');
+
   return (
     <div className="app">
       <header className="topbar">
         <div className="brand">♞ Chess Analyzer</div>
         <nav className="nav">
-          <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>
+          <NavLink to={gamesTarget} className={gamesActive ? 'active' : ''}>
             Games
           </NavLink>
           <NavLink to="/puzzles" className={({ isActive }) => (isActive ? 'active' : '')}>

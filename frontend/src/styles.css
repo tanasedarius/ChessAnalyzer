@@ -297,7 +297,18 @@ code {
 
 .board-column {
   display: flex;
+  flex-direction: column;
   gap: 10px;
+}
+
+/* The eval bar and the board share this row, so the bar stretches to the
+   BOARD's height only. Everything below (toolbar, eval graph) is a sibling of
+   the row, not of the bar — otherwise flex stretched the bar down past the
+   board and alongside the graph. */
+.board-row {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
 }
 
 .board-wrap {
@@ -307,6 +318,9 @@ code {
 
 .eval-bar {
   width: 22px;
+  /* No fixed height: the flex row sizes it to match the board, which keeps it
+     correct when the board resizes. */
+  flex: none;
   border-radius: 4px;
   overflow: hidden;
   background: #171614;

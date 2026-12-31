@@ -115,8 +115,13 @@ class AnalysisStatus(BaseModel):
 # Explore mode
 # --------------------------------------------------------------------------- #
 class ExploreRequest(BaseModel):
+    # Position AFTER the explored move (what the board now shows).
     fen: str
     depth: int | None = None  # lighter default used if omitted
+    # Optional: supply the position BEFORE the move plus the move itself to get
+    # that move classified as well as evaluated.
+    fen_before: str | None = None
+    move_uci: str | None = None
 
 
 class ExploreResponse(BaseModel):
@@ -125,6 +130,9 @@ class ExploreResponse(BaseModel):
     best_move_uci: str
     best_move_san: str
     pv: list[str]
+    # Populated only when fen_before + move_uci were supplied.
+    classification: str = ""
+    cpl: int = 0
 
 
 # --------------------------------------------------------------------------- #
@@ -190,6 +198,8 @@ class SettingsDTO(BaseModel):
     stockfish_path: str
     gemini_key_set: bool
     gemini_model: str
+    # Known-good model names offered in the Settings picker.
+    gemini_models: list[str]
     puzzle_min_rating: int | None
     puzzle_max_rating: int | None
 

@@ -13,11 +13,14 @@ are mapped to +/- MATE_SCORE so downstream math has a finite number to work with
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 from dataclasses import dataclass
 
 import chess
 import chess.engine
+
+logger = logging.getLogger(__name__)
 
 # A mate is represented as this many centipawns (clamped). Large enough to sit
 # well above any normal material eval, small enough to keep win% math stable.
@@ -118,41 +121,76 @@ class EnginePool:
             score_cp=cp, best_move_uci="", best_move_san="", pv_uci=[]
         )
 
+    def _run_analysis(
+        self, handle: _EngineHandle, board: chess.Board, depth: int, multipv: int
+    ) -> EvalResult:
+        """One analysis on an already-acquired handle."""
+        limit = chess.engine.Limit(depth=depth)
+        second_cp: int | None = None
+
+        if multipv > 1:
+            # python-chess returns a LIST of info dicts when multipv is set,
+            # ordered best-first (we sort defensively on the multipv rank).
+            infos = handle.engine.analyse(board, limit, multipv=multipv)
+            infos = sorted(infos, key=lambda i: int(i.get("multipv", 1)))
+            primary = infos[0]
+            if len(infos) > 1:
+                second_cp = score_to_cp_white(infos[1]["score"])
+        else:
+            primary = handle.engine.analyse(board, limit)
+
+        score = primary["score"]
+        pv_moves = primary.get("pv", []) or []
+        best = pv_moves[0] if pv_moves else None
+        best_san = board.san(best) if best else ""
+        return EvalResult(
+            score_cp=score_to_cp_white(score),
+            best_move_uci=best.uci() if best else "",
+            best_move_san=best_san,
+            pv_uci=[m.uci() for m in pv_moves],
+            second_best_cp=second_cp,
+        )
+
+    def _restart_slot(self, dead: _EngineHandle) -> None:
+        """Swap a dead engine out of the pool for a fresh process.
+
+        Stockfish exits if it is ever handed a position it rejects, and every
+        later call on that handle then raises "engine event loop dead" — which
+        used to brick the whole pool until the server restarted. Replacing the
+        slot keeps the rest of the session working.
+        """
+        with self._rr_lock:
+            for i, handle in enumerate(self._handles):
+                if handle is dead:
+                    try:
+                        dead.close()
+                    except Exception:
+                        pass
+                    self._handles[i] = _EngineHandle(self._path)
+                    logger.warning("Replaced a dead Stockfish process in the pool.")
+                    return
+
     def _analyse_sync(
         self, board: chess.Board, depth: int, multipv: int = 1
     ) -> EvalResult:
         if board.is_game_over():
             return self._terminal_result(board)
 
-        handle = self._acquire()
-        try:
-            limit = chess.engine.Limit(depth=depth)
-            second_cp: int | None = None
+        last_error: chess.engine.EngineTerminatedError | None = None
+        # Two attempts: if the engine in this slot has died, replace it and try
+        # once more on a fresh process.
+        for _ in range(2):
+            handle = self._acquire()
+            try:
+                return self._run_analysis(handle, board, depth, multipv)
+            except chess.engine.EngineTerminatedError as exc:
+                last_error = exc
+                self._restart_slot(handle)
+            finally:
+                handle.lock.release()
 
-            if multipv > 1:
-                # python-chess returns a LIST of info dicts when multipv is set,
-                # ordered best-first (we sort defensively on the multipv rank).
-                infos = handle.engine.analyse(board, limit, multipv=multipv)
-                infos = sorted(infos, key=lambda i: int(i.get("multipv", 1)))
-                primary = infos[0]
-                if len(infos) > 1:
-                    second_cp = score_to_cp_white(infos[1]["score"])
-            else:
-                primary = handle.engine.analyse(board, limit)
-
-            score = primary["score"]
-            pv_moves = primary.get("pv", []) or []
-            best = pv_moves[0] if pv_moves else None
-            best_san = board.san(best) if best else ""
-            return EvalResult(
-                score_cp=score_to_cp_white(score),
-                best_move_uci=best.uci() if best else "",
-                best_move_san=best_san,
-                pv_uci=[m.uci() for m in pv_moves],
-                second_best_cp=second_cp,
-            )
-        finally:
-            handle.lock.release()
+        assert last_error is not None
+        raise last_error
 
     async def analyse(
         self, board: chess.Board, depth: int, multipv: int = 1

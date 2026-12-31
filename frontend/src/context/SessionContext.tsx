@@ -44,6 +44,15 @@ interface SessionContextValue {
   browse: GamesBrowseState;
   patchBrowse: (patch: Partial<GamesBrowseState>) => void;
 
+  /** Route of the game currently open in the analyzer, e.g. "/game/abc".
+   *
+   * The Games tab points here instead of always at "/", so leaving for
+   * Settings/Puzzles and tapping Games again returns to the open analysis
+   * rather than dumping the user back on the list. Cleared by the analyzer's
+   * "Back to games" link, which is the explicit way to the list. */
+  lastGameRoute: string | null;
+  setLastGameRoute: (route: string | null) => void;
+
   /** Last fetched GameDetail per game id, so reopening renders instantly. */
   getGame: (id: string) => GameDetail | undefined;
   putGame: (game: GameDetail) => void;
@@ -57,6 +66,8 @@ const SessionContext = createContext<SessionContextValue | undefined>(undefined)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [browse, setBrowse] = useState<GamesBrowseState>(EMPTY_BROWSE);
+  // State, not a ref: the nav has to re-render when this changes.
+  const [lastGameRoute, setLastGameRoute] = useState<string | null>(null);
 
   // Refs, not state: these are caches read during render by whichever page is
   // mounted. Storing them in state would re-render every consumer on each
@@ -79,8 +90,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ browse, patchBrowse, getGame, putGame, getView, putView }),
-    [browse, patchBrowse, getGame, putGame, getView, putView],
+    () => ({
+      browse,
+      patchBrowse,
+      lastGameRoute,
+      setLastGameRoute,
+      getGame,
+      putGame,
+      getView,
+      putView,
+    }),
+    [browse, patchBrowse, lastGameRoute, getGame, putGame, getView, putView],
   );
 
   return (

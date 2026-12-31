@@ -116,6 +116,9 @@ export interface ExploreResponse {
   best_move_uci: string;
   best_move_san: string;
   pv: string[];
+  // Present only when the request supplied fen_before + move_uci.
+  classification: Classification;
+  cpl: number;
 }
 
 export interface ExplainResponse {
@@ -158,6 +161,7 @@ export interface SettingsDTO {
   stockfish_path: string;
   gemini_key_set: boolean;
   gemini_model: string;
+  gemini_models: string[];
   puzzle_min_rating: number | null;
   puzzle_max_rating: number | null;
 }

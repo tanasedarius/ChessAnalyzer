@@ -4,6 +4,9 @@ import type { ConnectionTest, SettingsUpdate } from '../api/types';
 import { useSettings } from '../context/SettingsContext';
 import { Spinner } from '../components/Spinner';
 
+// Sentinel for the "Custom…" option in the model picker.
+const CUSTOM_MODEL = '__custom__';
+
 export function SettingsPage() {
   const { settings, refresh } = useSettings();
 
@@ -13,6 +16,7 @@ export function SettingsPage() {
   const [geminiKey, setGeminiKey] = useState('');
   const [geminiKeySet, setGeminiKeySet] = useState(false);
   const [geminiModel, setGeminiModel] = useState('');
+  const [knownModels, setKnownModels] = useState<string[]>([]);
   const [minRating, setMinRating] = useState<string>('');
   const [maxRating, setMaxRating] = useState<string>('');
 
@@ -33,9 +37,13 @@ export function SettingsPage() {
     setStockfishPath(settings.stockfish_path);
     setGeminiKeySet(settings.gemini_key_set);
     setGeminiModel(settings.gemini_model);
+    setKnownModels(settings.gemini_models);
     setMinRating(settings.puzzle_min_rating?.toString() ?? '');
     setMaxRating(settings.puzzle_max_rating?.toString() ?? '');
   }, [settings]);
+
+  // Whether the stored model is one we offer in the dropdown.
+  const modelIsKnown = knownModels.includes(geminiModel);
 
   const save = async () => {
     setSaving(true);
@@ -165,14 +173,34 @@ export function SettingsPage() {
           <label style={{ fontWeight: 600, fontSize: 13, marginTop: 4 }}>
             Model
           </label>
-          <input
-            value={geminiModel}
-            onChange={(e) => setGeminiModel(e.target.value)}
-            placeholder="gemini-flash-latest"
-          />
+          {/* Known-good names come from the backend so there is one source of
+              truth; "custom" keeps a free-text escape hatch for new releases. */}
+          <select
+            value={modelIsKnown ? geminiModel : CUSTOM_MODEL}
+            onChange={(e) => {
+              const picked = e.target.value;
+              setGeminiModel(picked === CUSTOM_MODEL ? '' : picked);
+            }}
+          >
+            {knownModels.map((m) => (
+              <option key={m} value={m}>
+                {m}
+                {m === knownModels[0] ? ' (recommended)' : ''}
+              </option>
+            ))}
+            <option value={CUSTOM_MODEL}>Custom…</option>
+          </select>
+          {!modelIsKnown && (
+            <input
+              value={geminiModel}
+              onChange={(e) => setGeminiModel(e.target.value)}
+              placeholder="model name"
+            />
+          )}
           <span className="hint">
-            Use the rolling <code>-latest</code> alias. Pinned names such as{' '}
-            <code>gemini-2.0-flash</code> return 404 on current free-tier keys.
+            <code>gemini-3-flash-preview</code> is the tested default.{' '}
+            <code>gemini-flash-latest</code> is a rolling alias that
+            intermittently returns 503 "high demand" or hits quota.
           </span>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             <button

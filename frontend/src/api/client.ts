@@ -82,10 +82,22 @@ export const api = {
     }),
   status: (id: string) =>
     request<AnalysisStatus>(`/api/games/${encodeURIComponent(id)}/status`),
-  explore: (fen: string, depth?: number) =>
+  // `fenBefore` + `moveUci` additionally ask the backend to classify the move
+  // that produced `fen` (explore-mode move-type badge).
+  explore: (params: {
+    fen: string;
+    depth?: number;
+    fenBefore?: string;
+    moveUci?: string;
+  }) =>
     request<ExploreResponse>('/api/explore', {
       method: 'POST',
-      body: JSON.stringify({ fen, depth }),
+      body: JSON.stringify({
+        fen: params.fen,
+        depth: params.depth,
+        fen_before: params.fenBefore,
+        move_uci: params.moveUci,
+      }),
     }),
 
   // Explanations

@@ -4,7 +4,12 @@ import { Chessboard } from 'react-chessboard';
 import type { Square } from 'react-chessboard/dist/chessboard/types';
 import { Chess } from 'chess.js';
 import { api, ApiError } from '../api/client';
-import type { ExploreResponse, GameDetail, MoveDTO } from '../api/types';
+import type {
+  Classification,
+  ExploreResponse,
+  GameDetail,
+  MoveDTO,
+} from '../api/types';
 import { parsePgn } from '../chess/pgn';
 import { classStyle } from '../chess/classification';
 import { formatEval } from '../chess/eval';
@@ -27,9 +32,17 @@ import { Spinner } from '../components/Spinner';
 
 const POLL_MS = 1200;
 
+/** One move played inside a variation, with the badge it earned when played. */
+interface ExploreMove {
+  san: string;
+  from: string;
+  to: string;
+  classification: Classification;
+}
+
 export function AnalyzerPage() {
   const { id = '' } = useParams();
-  const { getGame, putGame, getView, putView } = useSession();
+  const { getGame, putGame, getView, putView, setLastGameRoute } = useSession();
 
   // Seed from the session cache so returning from another tab renders the game
   // immediately instead of flashing a spinner and resetting to move 0.
@@ -45,17 +58,15 @@ export function AnalyzerPage() {
   // board; the variation never touches the cached mainline analysis.
   const [exploring, setExploring] = useState(false);
   const [exploreFen, setExploreFen] = useState<string>('');
-  const [exploreSans, setExploreSans] = useState<string[]>([]);
+  // Each explored move keeps the classification it was given when played.
+  const [exploreMoves, setExploreMoves] = useState<ExploreMove[]>([]);
   const [exploreInfo, setExploreInfo] = useState<ExploreResponse | null>(null);
   // Held separately from exploreInfo so the eval bar keeps showing a real
   // number while an engine request is in flight, instead of dropping to zero.
   const [exploreEvalCp, setExploreEvalCp] = useState(0);
   const [exploreThinking, setExploreThinking] = useState(false);
-  const [exploreLastMove, setExploreLastMove] = useState<{
-    from: string;
-    to: string;
-  } | null>(null);
-  // Guards against a slow earlier response overwriting a newer position's eval.
+  // Guards against a slow earlier response overwriting a newer position's eval
+  // or landing a badge on the wrong move.
   const exploreSeq = useRef(0);
 
   // AI explanation state.
@@ -107,6 +118,11 @@ export function AnalyzerPage() {
   useEffect(() => {
     if (id) putView(id, { ply: nav.ply, flipped });
   }, [id, nav.ply, flipped, putView]);
+
+  // Point the Games tab at this analysis while it is open.
+  useEffect(() => {
+    if (id) setLastGameRoute(`/game/${id}`);
+  }, [id, setLastGameRoute]);
 
   // Poll analysis status while running.
   useEffect(() => {
@@ -176,31 +192,44 @@ export function AnalyzerPage() {
     exploreSeq.current += 1; // invalidate any in-flight eval
     setExploring(false);
     setExploreFen('');
-    setExploreSans([]);
+    setExploreMoves([]);
     setExploreInfo(null);
     setExploreThinking(false);
-    setExploreLastMove(null);
   }, []);
 
-  /** Ask the engine to evaluate an explored position (lighter depth). */
-  const evaluateExplored = useCallback((fen: string) => {
-    const seq = ++exploreSeq.current;
-    setExploreThinking(true);
-    void api
-      .explore(fen)
-      .then((r) => {
-        if (seq !== exploreSeq.current) return; // superseded
-        setExploreInfo(r);
-        setExploreEvalCp(r.eval_cp);
-      })
-      .catch(() => {
-        if (seq !== exploreSeq.current) return;
-        setExploreInfo(null); // keep the last eval on the bar
-      })
-      .finally(() => {
-        if (seq === exploreSeq.current) setExploreThinking(false);
-      });
-  }, []);
+  /** Evaluate an explored position AND classify the move that produced it.
+   *
+   * One request does both (the backend reuses the full-game classification
+   * code at the lighter explore depth). The sequence guard means a slow earlier
+   * reply can neither flicker the eval bar nor badge the wrong move. */
+  const evaluateExplored = useCallback(
+    (fenBefore: string, moveUci: string, fenAfter: string, moveIndex: number) => {
+      const seq = ++exploreSeq.current;
+      setExploreThinking(true);
+      void api
+        .explore({ fen: fenAfter, fenBefore, moveUci })
+        .then((r) => {
+          if (seq !== exploreSeq.current) return; // superseded
+          setExploreInfo(r);
+          setExploreEvalCp(r.eval_cp);
+          if (r.classification) {
+            setExploreMoves((prev) =>
+              prev.map((m, i) =>
+                i === moveIndex ? { ...m, classification: r.classification } : m,
+              ),
+            );
+          }
+        })
+        .catch(() => {
+          if (seq !== exploreSeq.current) return;
+          setExploreInfo(null); // keep the last eval on the bar
+        })
+        .finally(() => {
+          if (seq === exploreSeq.current) setExploreThinking(false);
+        });
+    },
+    [],
+  );
 
   // Playing a move on the board automatically forks into explore mode. On the
   // mainline it branches from the position on screen; inside a variation it
@@ -221,17 +250,24 @@ export function AnalyzerPage() {
     }
 
     const newFen = chess.fen();
+    const entry: ExploreMove = {
+      san,
+      from: sourceSquare,
+      to: targetSquare,
+      classification: '',
+    };
+    // Index this move will occupy, so the async classification lands on it.
+    const moveIndex = exploring ? exploreMoves.length : 0;
     if (!exploring) {
       setExploring(true);
-      setExploreSans([san]);
+      setExploreMoves([entry]);
       // Seed the bar with the mainline eval so it never blanks on entry.
       setExploreEvalCp(currentEval);
     } else {
-      setExploreSans((prev) => [...prev, san]);
+      setExploreMoves((prev) => [...prev, entry]);
     }
     setExploreFen(newFen);
-    setExploreLastMove({ from: sourceSquare, to: targetSquare });
-    evaluateExplored(newFen);
+    evaluateExplored(baseFen, `${sourceSquare}${targetSquare}`, newFen, moveIndex);
     return true;
   };
 
@@ -273,7 +309,9 @@ export function AnalyzerPage() {
   if (error && !game) {
     return (
       <div>
-        <Link to="/">← Back to games</Link>
+        <Link to="/" onClick={() => setLastGameRoute(null)}>
+          ← Back to games
+        </Link>
         <div className="error">{error}</div>
       </div>
     );
@@ -294,8 +332,9 @@ export function AnalyzerPage() {
   // Highlight the last move on whichever line is on screen. The library expects
   // style objects as Record<string, string | number>, not React CSSProperties.
   const mainlineLast = nav.ply > 0 ? replay.plies[nav.ply - 1] : undefined;
-  const highlightFrom = exploring ? exploreLastMove?.from : mainlineLast?.from;
-  const highlightTo = exploring ? exploreLastMove?.to : mainlineLast?.to;
+  const exploreLast = exploreMoves[exploreMoves.length - 1];
+  const highlightFrom = exploring ? exploreLast?.from : mainlineLast?.from;
+  const highlightTo = exploring ? exploreLast?.to : mainlineLast?.to;
   const squareStyles: Partial<Record<Square, Record<string, string | number>>> =
     highlightFrom && highlightTo
       ? {
@@ -316,7 +355,9 @@ export function AnalyzerPage() {
           marginBottom: 12,
         }}
       >
-        <Link to="/">← Back to games</Link>
+        <Link to="/" onClick={() => setLastGameRoute(null)}>
+          ← Back to games
+        </Link>
         <div>
           <strong>{game.white}</strong> ({game.white_rating}) vs{' '}
           <strong>{game.black}</strong> ({game.black_rating}) · {game.result_raw}
@@ -333,8 +374,9 @@ export function AnalyzerPage() {
 
       <div className="analyzer">
         <div className="board-column">
-          <EvalBar cp={barEval} flipped={flipped} />
-          <div>
+          {/* Bar + board only: keeps the bar's height equal to the board's. */}
+          <div className="board-row">
+            <EvalBar cp={barEval} flipped={flipped} />
             <div className="board-wrap" style={{ position: 'relative' }}>
               <Chessboard
                 position={boardFen}
@@ -348,9 +390,8 @@ export function AnalyzerPage() {
                 customDarkSquareStyle={DARK_SQUARE}
                 animationDuration={ANIMATION_MS}
               />
-              {/* Classification badge on the mainline move's destination square.
-                  Not drawn over a variation, where that square belongs to a
-                  different position — the notification below covers that case. */}
+              {/* Classification badge on the destination square of whichever
+                  move produced the position on screen. */}
               {!exploring && mainlineLast && currentMove?.classification && (
                 <MoveBadgeOverlay
                   square={mainlineLast.to}
@@ -358,80 +399,107 @@ export function AnalyzerPage() {
                   flipped={flipped}
                 />
               )}
-            </div>
-
-            <div className="toolbar" style={{ marginTop: 10 }}>
-              {navButton('⏮', nav.start)}
-              {navButton('◀', nav.prev)}
-              {navButton('▶', nav.next)}
-              {navButton('⏭', nav.end)}
-              <button className="btn secondary" onClick={() => setFlipped((f) => !f)}>
-                ⇅ Flip
-              </button>
-              {exploring && (
-                <button className="btn" onClick={exitExplore}>
-                  ← Return to game
-                </button>
-              )}
-            </div>
-
-            {/* Move classification notification — shown in BOTH modes. While
-                exploring it describes the mainline move you branched from. */}
-            <div style={{ marginTop: 6 }} className="muted">
-              Eval: <strong>{formatEval(barEval)}</strong>
-              {currentMove && currentStyle && (
-                <>
-                  {' '}· {exploring ? 'branched from ' : ''}
-                  {currentMove.san}{' '}
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      verticalAlign: 'middle',
-                    }}
-                  >
-                    <ClassificationIcon
-                      classification={currentMove.classification}
-                      size={18}
-                    />
-                    <strong style={{ color: currentStyle.color }}>
-                      {currentStyle.label}
-                    </strong>
-                  </span>
-                </>
-              )}
-            </div>
-
-            {exploring && (
-              <div style={{ marginTop: 8 }}>
-                <span className="variation-tag">Variation</span>{' '}
-                <span className="muted">{exploreSans.join(' ')}</span>
-                <div className="muted">
-                  {exploreThinking ? (
-                    <Spinner label="Engine thinking…" />
-                  ) : exploreInfo ? (
-                    <>
-                      Engine: {formatEval(exploreInfo.eval_cp)} · best{' '}
-                      {exploreInfo.best_move_san}
-                    </>
-                  ) : (
-                    'Engine unavailable for this position.'
-                  )}
-                </div>
-              </div>
-            )}
-
-            {hasAnalysis && (
-              <div style={{ marginTop: 12 }}>
-                <EvalGraph
-                  moves={game.moves}
-                  currentPly={nav.ply}
-                  onSelect={goToMainlinePly}
+              {exploring && exploreLast?.classification && (
+                <MoveBadgeOverlay
+                  square={exploreLast.to}
+                  classification={exploreLast.classification}
+                  flipped={flipped}
                 />
-              </div>
+              )}
+            </div>
+          </div>
+
+          <div className="toolbar">
+            {navButton('⏮', nav.start)}
+            {navButton('◀', nav.prev)}
+            {navButton('▶', nav.next)}
+            {navButton('⏭', nav.end)}
+            <button className="btn secondary" onClick={() => setFlipped((f) => !f)}>
+              ⇅ Flip
+            </button>
+            {exploring && (
+              <button className="btn" onClick={exitExplore}>
+                ← Return to game
+              </button>
             )}
           </div>
+
+          {/* Move classification notification — shown in BOTH modes. While
+              exploring it describes the mainline move you branched from. */}
+          <div style={{ marginTop: 6 }} className="muted">
+            Eval: <strong>{formatEval(barEval)}</strong>
+            {currentMove && currentStyle && (
+              <>
+                {' '}· {exploring ? 'branched from ' : ''}
+                {currentMove.san}{' '}
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    verticalAlign: 'middle',
+                  }}
+                >
+                  <ClassificationIcon
+                    classification={currentMove.classification}
+                    size={18}
+                  />
+                  <strong style={{ color: currentStyle.color }}>
+                    {currentStyle.label}
+                  </strong>
+                </span>
+              </>
+            )}
+          </div>
+
+          {exploring && (
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span className="variation-tag">Variation</span>
+                {exploreMoves.map((m, i) => (
+                  <span
+                    key={`${i}-${m.san}`}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                  >
+                    <span style={{ fontWeight: 600 }}>{m.san}</span>
+                    {m.classification && (
+                      <ClassificationIcon
+                        classification={m.classification}
+                        size={15}
+                      />
+                    )}
+                  </span>
+                ))}
+              </div>
+              <div className="muted" style={{ marginTop: 4 }}>
+                {exploreThinking ? (
+                  <Spinner label="Engine thinking…" />
+                ) : exploreInfo ? (
+                  <>
+                    Engine: {formatEval(exploreInfo.eval_cp)} · best{' '}
+                    {exploreInfo.best_move_san}
+                  </>
+                ) : (
+                  'Engine unavailable for this position.'
+                )}
+              </div>
+            </div>
+          )}
+
+          {hasAnalysis && (
+            <EvalGraph
+              moves={game.moves}
+              currentPly={nav.ply}
+              onSelect={goToMainlinePly}
+            />
+          )}
         </div>
 
         <div className="side-panel">

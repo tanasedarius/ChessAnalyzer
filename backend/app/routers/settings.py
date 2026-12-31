@@ -22,6 +22,7 @@ def get_settings_dto(session: Session = Depends(get_app_session)) -> SettingsDTO
         stockfish_path=cfg.resolve_stockfish_path(session),
         gemini_key_set=bool(cfg.resolve_gemini_key(session)),
         gemini_model=cfg.resolve_gemini_model(session),
+        gemini_models=list(gemini.KNOWN_MODELS),
         puzzle_min_rating=lo,
         puzzle_max_rating=hi,
     )

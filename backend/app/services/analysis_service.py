@@ -20,7 +20,7 @@ import chess.pgn
 from ..db import AppSession
 from ..models import Game, GameAnalysisMeta, MoveAnalysis
 from . import classification as clf
-from .engine import EvalResult, get_pool
+from .engine import EnginePool, EvalResult, get_pool
 
 # Guard against launching two analyses for the same game concurrently.
 _in_progress: set[str] = set()
@@ -169,6 +169,61 @@ def _second_best_gap(probe: EvalResult, white_to_move: bool) -> int:
         return ONLY_MOVE_GAP
     sign = 1 if white_to_move else -1
     return max(0, (probe.score_cp - probe.second_best_cp) * sign)
+
+
+def ply_of(board: chess.Board) -> int:
+    """1-based half-move index of the move about to be played from `board`.
+
+    The classifier uses it for the "Book" window, so explore-mode moves need the
+    same number a full-game walk would have given them.
+    """
+    base = (board.fullmove_number - 1) * 2
+    return base + (1 if board.turn == chess.WHITE else 2)
+
+
+async def classify_single_move(
+    pool: EnginePool,
+    board_before: chess.Board,
+    move: chess.Move,
+    depth: int,
+) -> tuple[str, int, EvalResult, EvalResult]:
+    """Classify one ad-hoc move with the SAME rules as full-game analysis.
+
+    Used by explore mode, where the user plays a move off the mainline and we
+    want a move-type badge for it. Runs at the caller's (lighter) depth to stay
+    interactive, with the usual shallow multipv probe for the "only move" gap.
+
+    Returns (label, cpl, eval_before, eval_after) so the caller can reuse the
+    post-move evaluation for the eval bar without searching it twice.
+    """
+    before = await pool.analyse(board_before, depth, 1)
+
+    after_board = board_before.copy()
+    after_board.push(move)
+    after = await pool.analyse(after_board, depth, 1)
+
+    # Same cheap gap probe the full-game path uses, so "Great" can still fire.
+    probe = await pool.analyse(
+        board_before, min(GAP_PROBE_DEPTH, depth), 2
+    )
+    gap = _second_best_gap(probe, board_before.turn == chess.WHITE)
+
+    best_move = (
+        chess.Move.from_uci(before.best_move_uci) if before.best_move_uci else None
+    )
+    ctx = clf.MoveContext(
+        board_before=board_before.copy(),
+        played_move=move,
+        eval_before_white=before.score_cp,
+        best_eval_white=before.score_cp,
+        eval_after_white=after.score_cp,
+        best_move=best_move,
+        ply=ply_of(board_before),
+        second_best_gap=gap,
+        pv_uci=list(before.pv_uci),
+    )
+    label, cpl = clf.classify_move(ctx)
+    return label, cpl, before, after
 
 
 def _build_move_row(
