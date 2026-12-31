@@ -1,0 +1,12 @@
+# Backend dependencies (pinned). Python 3.11+ (tested on 3.11-3.14).
+# Note: the python-chess library is imported as `chess`; the package name is `chess`.
+# Versions chosen to have prebuilt wheels on CPython 3.14 (avoids Rust/C compiles).
+fastapi==0.120.4
+uvicorn[standard]==0.34.0
+chess==1.11.1
+httpx==0.28.1
+SQLAlchemy==2.0.36
+pydantic==2.14.4
+pydantic-settings==2.7.1
+python-dotenv==1.0.1
+zstandard==0.26.0

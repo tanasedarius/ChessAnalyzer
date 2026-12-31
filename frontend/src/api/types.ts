@@ -1,0 +1,176 @@
+// Shared API types mirroring the backend Pydantic schemas.
+
+export interface ArchiveInfo {
+  year: number;
+  month: number;
+  label: string;
+}
+
+export interface GameSummary {
+  id: string;
+  url: string;
+  white: string;
+  black: string;
+  white_rating: number;
+  black_rating: number;
+  user_color: 'white' | 'black';
+  user_result: 'win' | 'loss' | 'draw';
+  result_raw: string;
+  time_class: string;
+  time_control: string;
+  end_time: number;
+  archive: string;
+  eco: string;
+  opening_name: string;
+  analysis_status: AnalysisStatusKind;
+  user_accuracy: number | null;
+}
+
+export interface ImportResponse {
+  username: string;
+  archive: string;
+  imported: number;
+  total: number;
+  games: GameSummary[];
+}
+
+export type Classification =
+  | 'Brilliant'
+  | 'Great'
+  | 'Best'
+  | 'Excellent'
+  | 'Good'
+  | 'Book'
+  | 'Inaccuracy'
+  | 'Mistake'
+  | 'Miss'
+  | 'Blunder'
+  | '';
+
+export interface MoveDTO {
+  ply: number;
+  move_number: number;
+  color: 'white' | 'black';
+  san: string;
+  uci: string;
+  fen_before: string;
+  fen_after: string;
+  eval_before: number;
+  eval_after: number;
+  cpl: number;
+  best_move_uci: string;
+  best_move_san: string;
+  pv: string[];
+  classification: Classification;
+}
+
+export interface TurningPoint {
+  ply: number;
+  move_number: number;
+  color: 'white' | 'black';
+  san: string;
+  swing: number;
+}
+
+export interface PlayerStats {
+  accuracy: number;
+  acpl: number;
+  counts: Record<string, number>;
+}
+
+export type AnalysisStatusKind = 'none' | 'running' | 'done' | 'error';
+
+export interface GameDetail {
+  id: string;
+  pgn: string;
+  white: string;
+  black: string;
+  white_rating: number;
+  black_rating: number;
+  user_color: 'white' | 'black';
+  user_result: 'win' | 'loss' | 'draw';
+  result_raw: string;
+  eco: string;
+  opening_name: string;
+  analysis_status: AnalysisStatusKind;
+  analysis_depth: number;
+  analysis_progress: number;
+  analysis_error: string;
+  white_stats: PlayerStats | null;
+  black_stats: PlayerStats | null;
+  turning_point: TurningPoint | null;
+  moves: MoveDTO[];
+}
+
+export interface AnalysisStatus {
+  game_id: string;
+  status: AnalysisStatusKind;
+  progress: number;
+  depth: number;
+  error: string;
+}
+
+export interface ExploreResponse {
+  fen: string;
+  eval_cp: number;
+  best_move_uci: string;
+  best_move_san: string;
+  pv: string[];
+}
+
+export interface ExplainResponse {
+  text: string;
+  cached: boolean;
+}
+
+export interface PuzzleDTO {
+  id: string;
+  fen: string;
+  rating: number;
+  themes: string[];
+  category: string;
+  first_move_uci: string;
+  solution_length: number;
+  game_url: string;
+}
+
+export interface PuzzleSolution {
+  puzzle_id: string;
+  moves: string[];
+}
+
+export interface PuzzleResultResponse {
+  rating_before: number;
+  rating_after: number;
+  overall_before: number;
+  overall_after: number;
+}
+
+export interface RatingDTO {
+  category: string;
+  rating: number;
+  attempts: number;
+}
+
+export interface SettingsDTO {
+  default_username: string;
+  analysis_depth: number;
+  stockfish_path: string;
+  gemini_key_set: boolean;
+  puzzle_min_rating: number | null;
+  puzzle_max_rating: number | null;
+}
+
+export interface SettingsUpdate {
+  default_username?: string;
+  analysis_depth?: number;
+  stockfish_path?: string;
+  gemini_api_key?: string;
+  puzzle_min_rating?: number;
+  puzzle_max_rating?: number;
+}
+
+export interface ConnectionTest {
+  ok: boolean;
+  message: string;
+}

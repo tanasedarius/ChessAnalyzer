@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+*.local
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# App DB (regenerated on first run) — but DO commit the puzzle DB
+data/app.db
+data/app.db-journal
+data/app.db-wal
+data/app.db-shm
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Lichess raw download (large, not committed)
+scripts/lichess_db_puzzle.csv
+scripts/lichess_db_puzzle.csv.zst

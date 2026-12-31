@@ -1,0 +1,176 @@
+"""Stockfish engine management.
+
+python-chess talks to Stockfish over UCI with a *blocking* API. To keep FastAPI
+responsive we:
+  * keep a small pool of long-lived engine processes (started once, reused),
+  * guard each with a lock so one process serves one request at a time,
+  * run every blocking engine call inside `asyncio.to_thread`,
+  * shut every process down cleanly on app shutdown (no leaked processes).
+
+Evaluations are normalised to centipawns from White's point of view. Mate scores
+are mapped to +/- MATE_SCORE so downstream math has a finite number to work with.
+"""
+from __future__ import annotations
+
+import asyncio
+import threading
+from dataclasses import dataclass
+
+import chess
+import chess.engine
+
+# A mate is represented as this many centipawns (clamped). Large enough to sit
+# well above any normal material eval, small enough to keep win% math stable.
+MATE_SCORE = 10_000
+
+
+@dataclass(frozen=True)
+class EvalResult:
+    """Result of evaluating a single position."""
+
+    # Centipawns from White's POV (mate encoded as +/- MATE_SCORE-ish).
+    score_cp: int
+    best_move_uci: str
+    best_move_san: str
+    pv_uci: list[str]
+
+
+def score_to_cp_white(score: chess.engine.PovScore) -> int:
+    """Convert a PovScore to centipawns from White's perspective."""
+    white = score.white()
+    if white.is_mate():
+        mate_in = white.mate() or 0
+        # Closer mates are "more winning". Subtract plies so mate-in-1 > mate-in-5.
+        if mate_in > 0:
+            return MATE_SCORE - mate_in
+        return -MATE_SCORE - mate_in  # mate_in negative -> -MATE+|n|
+    cp = white.score()
+    return 0 if cp is None else cp
+
+
+class _EngineHandle:
+    """A single Stockfish process plus a lock serialising access to it."""
+
+    def __init__(self, path: str) -> None:
+        self._path = path
+        self._engine = chess.engine.SimpleEngine.popen_uci(path)
+        self.lock = threading.Lock()
+
+    @property
+    def engine(self) -> chess.engine.SimpleEngine:
+        return self._engine
+
+    def close(self) -> None:
+        try:
+            self._engine.quit()
+        except Exception:
+            # Best-effort; process may already be gone.
+            try:
+                self._engine.close()
+            except Exception:
+                pass
+
+
+class EnginePool:
+    """A tiny pool of reusable Stockfish processes."""
+
+    def __init__(self, path: str, size: int = 2) -> None:
+        self._path = path
+        self._size = max(1, size)
+        self._handles: list[_EngineHandle] = []
+        self._rr = 0
+        self._rr_lock = threading.Lock()
+        self._started = False
+
+    def start(self) -> None:
+        if self._started:
+            return
+        self._handles = [_EngineHandle(self._path) for _ in range(self._size)]
+        self._started = True
+
+    def _acquire(self) -> _EngineHandle:
+        """Round-robin pick, then block on that handle's lock (blocking call)."""
+        with self._rr_lock:
+            handle = self._handles[self._rr % len(self._handles)]
+            self._rr += 1
+        handle.lock.acquire()
+        return handle
+
+    def _analyse_sync(self, board: chess.Board, depth: int) -> EvalResult:
+        handle = self._acquire()
+        try:
+            info = handle.engine.analyse(
+                board, chess.engine.Limit(depth=depth)
+            )
+            score = info["score"]
+            pv_moves = info.get("pv", []) or []
+            best = pv_moves[0] if pv_moves else None
+            best_san = board.san(best) if best else ""
+            return EvalResult(
+                score_cp=score_to_cp_white(score),
+                best_move_uci=best.uci() if best else "",
+                best_move_san=best_san,
+                pv_uci=[m.uci() for m in pv_moves],
+            )
+        finally:
+            handle.lock.release()
+
+    async def analyse(self, board: chess.Board, depth: int) -> EvalResult:
+        """Analyse a position asynchronously (runs in a worker thread)."""
+        # Copy the board so the worker thread owns its own object.
+        return await asyncio.to_thread(self._analyse_sync, board.copy(), depth)
+
+    def shutdown(self) -> None:
+        for handle in self._handles:
+            handle.close()
+        self._handles = []
+        self._started = False
+
+
+# --------------------------------------------------------------------------- #
+# Process-wide pool, (re)built when the Stockfish path changes.
+# --------------------------------------------------------------------------- #
+_pool: EnginePool | None = None
+_pool_path: str | None = None
+_pool_guard = threading.Lock()
+
+
+def get_pool(path: str) -> EnginePool:
+    """Return the shared pool, rebuilding it if the configured path changed."""
+    global _pool, _pool_path
+    with _pool_guard:
+        if _pool is None or _pool_path != path:
+            if _pool is not None:
+                _pool.shutdown()
+            _pool = EnginePool(path)
+            _pool.start()
+            _pool_path = path
+        return _pool
+
+
+def shutdown_pool() -> None:
+    global _pool, _pool_path
+    with _pool_guard:
+        if _pool is not None:
+            _pool.shutdown()
+        _pool = None
+        _pool_path = None
+
+
+def probe_engine(path: str) -> tuple[bool, str]:
+    """Quick connection test for the Settings 'test connection' button.
+
+    Starts a throwaway engine, reads its name, and shuts it down. Returns
+    (ok, message) and never raises.
+    """
+    try:
+        engine = chess.engine.SimpleEngine.popen_uci(path)
+        try:
+            name = engine.id.get("name", "Stockfish")
+        finally:
+            engine.quit()
+        return True, f"Connected to {name}"
+    except FileNotFoundError:
+        return False, f"Stockfish binary not found at '{path}'"
+    except Exception as exc:  # pragma: no cover - defensive
+        return False, f"Failed to start engine: {exc}"

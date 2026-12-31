@@ -1,0 +1,35 @@
+# OPTIONAL one-command startup. The native setup in the README is recommended
+# on Arch. This is provided only for convenience.
+#
+#   docker compose up --build
+#
+# Backend on :8000 (with Stockfish baked in), frontend dev server on :5173.
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      STOCKFISH_PATH: stockfish
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANALYSIS_DEPTH: ${ANALYSIS_DEPTH:-18}
+      APP_DB_PATH: /data/app.db
+      PUZZLE_DB_PATH: /data/puzzles.db
+      FRONTEND_ORIGIN: http://localhost:5173
+    volumes:
+      # Persist the app DB and expose the committed puzzle DB.
+      - ./data:/data
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    # The Vite dev server proxies /api to the backend service.
+    environment:
+      VITE_PROXY_TARGET: http://backend:8000
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend

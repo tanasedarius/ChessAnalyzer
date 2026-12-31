@@ -1,0 +1,207 @@
+"""Pydantic response/request models for the API."""
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+
+# --------------------------------------------------------------------------- #
+# Games
+# --------------------------------------------------------------------------- #
+class ImportRequest(BaseModel):
+    username: str
+    year: int | None = None
+    month: int | None = None
+
+
+class ArchiveInfo(BaseModel):
+    year: int
+    month: int
+    label: str  # "2024-06"
+
+
+class GameSummary(BaseModel):
+    id: str
+    url: str
+    white: str
+    black: str
+    white_rating: int
+    black_rating: int
+    user_color: str
+    user_result: str
+    result_raw: str
+    time_class: str
+    time_control: str
+    end_time: int
+    archive: str
+    eco: str
+    opening_name: str
+    analysis_status: str
+    user_accuracy: float | None
+
+
+class ImportResponse(BaseModel):
+    username: str
+    archive: str
+    imported: int
+    total: int
+    games: list[GameSummary]
+
+
+# --------------------------------------------------------------------------- #
+# Analysis
+# --------------------------------------------------------------------------- #
+class MoveDTO(BaseModel):
+    ply: int
+    move_number: int
+    color: str
+    san: str
+    uci: str
+    fen_before: str
+    fen_after: str
+    eval_before: int
+    eval_after: int
+    cpl: int
+    best_move_uci: str
+    best_move_san: str
+    pv: list[str]
+    classification: str
+
+
+class TurningPoint(BaseModel):
+    ply: int
+    move_number: int
+    color: str
+    san: str
+    swing: int  # centipawns
+
+
+class PlayerStats(BaseModel):
+    accuracy: float
+    acpl: float
+    counts: dict[str, int]
+
+
+class GameDetail(BaseModel):
+    id: str
+    pgn: str
+    white: str
+    black: str
+    white_rating: int
+    black_rating: int
+    user_color: str
+    user_result: str
+    result_raw: str
+    eco: str
+    opening_name: str
+    analysis_status: str
+    analysis_depth: int
+    analysis_progress: float
+    analysis_error: str
+    white_stats: PlayerStats | None
+    black_stats: PlayerStats | None
+    turning_point: TurningPoint | None
+    moves: list[MoveDTO]
+
+
+class AnalysisStatus(BaseModel):
+    game_id: str
+    status: str
+    progress: float
+    depth: int
+    error: str
+
+
+# --------------------------------------------------------------------------- #
+# Explore mode
+# --------------------------------------------------------------------------- #
+class ExploreRequest(BaseModel):
+    fen: str
+    depth: int | None = None  # lighter default used if omitted
+
+
+class ExploreResponse(BaseModel):
+    fen: str
+    eval_cp: int
+    best_move_uci: str
+    best_move_san: str
+    pv: list[str]
+
+
+# --------------------------------------------------------------------------- #
+# Explanations
+# --------------------------------------------------------------------------- #
+class ExplainRequest(BaseModel):
+    game_id: str
+    ply: int
+
+
+class ExplainResponse(BaseModel):
+    text: str
+    cached: bool
+
+
+# --------------------------------------------------------------------------- #
+# Puzzles
+# --------------------------------------------------------------------------- #
+class PuzzleDTO(BaseModel):
+    id: str
+    fen: str
+    rating: int
+    themes: list[str]
+    category: str
+    # The side to move in the FEN makes the FIRST solution move; the UI plays
+    # that opponent move automatically, then the user solves from there.
+    first_move_uci: str
+    solution_length: int
+    game_url: str
+
+
+class PuzzleResultRequest(BaseModel):
+    puzzle_id: str
+    category: str
+    puzzle_rating: int
+    solved: bool
+
+
+class PuzzleSolution(BaseModel):
+    puzzle_id: str
+    moves: list[str]
+
+
+class RatingDTO(BaseModel):
+    category: str
+    rating: float
+    attempts: int
+
+
+class PuzzleResultResponse(BaseModel):
+    rating_before: float
+    rating_after: float
+    overall_before: float
+    overall_after: float
+
+
+# --------------------------------------------------------------------------- #
+# Settings
+# --------------------------------------------------------------------------- #
+class SettingsDTO(BaseModel):
+    default_username: str
+    analysis_depth: int
+    stockfish_path: str
+    gemini_key_set: bool
+    puzzle_min_rating: int | None
+    puzzle_max_rating: int | None
+
+
+class SettingsUpdate(BaseModel):
+    default_username: str | None = None
+    analysis_depth: int | None = None
+    stockfish_path: str | None = None
+    gemini_api_key: str | None = None  # write-only; never returned
+    puzzle_min_rating: int | None = None
+    puzzle_max_rating: int | None = None
+
+
+class ConnectionTest(BaseModel):
+    ok: bool
+    message: str
