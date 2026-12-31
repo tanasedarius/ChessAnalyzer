@@ -1,16 +1,42 @@
+/* Light, high-contrast theme modelled on chess.com's analysis UI.
+   All colours live here as custom properties so the whole app re-themes from
+   one place. */
 :root {
-  --bg: #262421;
-  --panel: #302e2b;
-  --panel-2: #3a3835;
-  --border: #4a4845;
-  --text: #e8e6e3;
-  --muted: #9b9894;
-  --accent: #81b64c;
-  --accent-hover: #95bb4a;
-  --danger: #ca3431;
-  --win: #81b64c;
-  --loss: #ca3431;
-  --draw: #a8a8a8;
+  /* Surfaces */
+  --bg: #f1f0ed;
+  --panel: #ffffff;
+  --panel-2: #f6f5f2;
+  --panel-3: #e9e8e4;
+  --border: #d6d4cf;
+  --border-strong: #bdbab4;
+
+  /* Text — dark on light, comfortably above WCAG AA on every surface. */
+  --text: #26241f;
+  --text-soft: #4d4a44;
+  --muted: #6e6a63;
+
+  /* Brand / accents (chess.com's green) */
+  --accent: #6b9c41;
+  --accent-hover: #7cb03f;
+  --accent-ink: #ffffff;
+
+  /* Status */
+  --danger: #b33330;
+  --danger-bg: #fdecea;
+  --danger-border: #e9b3b0;
+  --ok: #4e7a2a;
+  --ok-bg: #eef5e4;
+
+  --win: #6b9c41;
+  --loss: #b33330;
+  --draw: #8a8780;
+
+  /* Board */
+  --board-light: #ebecd0;
+  --board-dark: #779556;
+
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 2px 10px rgba(0, 0, 0, 0.1);
 }
 
 * {
@@ -19,15 +45,22 @@
 
 body {
   margin: 0;
-  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: #41702a;
+  font-weight: 600;
 }
 
 .app {
   min-height: 100vh;
 }
 
+/* ---------------- Top bar ---------------- */
 .topbar {
   display: flex;
   align-items: center;
@@ -36,20 +69,25 @@ body {
   height: 56px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 .brand {
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 800;
+  color: var(--text);
 }
 
 .nav {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .nav a {
-  color: var(--muted);
+  color: var(--text-soft);
   text-decoration: none;
   padding: 8px 14px;
   border-radius: 6px;
@@ -57,13 +95,13 @@ body {
 }
 
 .nav a:hover {
-  background: var(--panel-2);
+  background: var(--panel-3);
   color: var(--text);
 }
 
 .nav a.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 .content {
@@ -72,6 +110,12 @@ body {
   margin: 0 auto;
 }
 
+h2,
+h3 {
+  color: var(--text);
+}
+
+/* ---------------- Controls ---------------- */
 button {
   font-family: inherit;
   cursor: pointer;
@@ -79,12 +123,13 @@ button {
 
 .btn {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
   border: none;
   border-radius: 6px;
   padding: 10px 16px;
-  font-weight: 600;
+  font-weight: 700;
   font-size: 14px;
+  box-shadow: var(--shadow);
 }
 
 .btn:hover:not(:disabled) {
@@ -92,29 +137,38 @@ button {
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .btn.secondary {
-  background: var(--panel-2);
+  background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
 }
 
 .btn.secondary:hover:not(:disabled) {
-  background: var(--border);
+  background: var(--panel-2);
+  border-color: var(--muted);
 }
 
 input,
 select {
   font-family: inherit;
-  background: var(--panel-2);
+  background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 9px 12px;
   font-size: 14px;
+}
+
+input:focus,
+select:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
 }
 
 .card {
@@ -122,22 +176,31 @@ select {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 16px;
+  box-shadow: var(--shadow);
 }
 
 .error {
-  background: #3a2422;
-  border: 1px solid var(--danger);
-  color: #f3b6b4;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: #8d2522;
   padding: 10px 14px;
   border-radius: 6px;
   margin: 8px 0;
+  font-weight: 600;
 }
 
 .muted {
   color: var(--muted);
 }
 
-/* ------- Games list ------- */
+code {
+  background: var(--panel-3);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+}
+
+/* ---------------- Games list ---------------- */
 .import-row {
   display: flex;
   gap: 10px;
@@ -161,7 +224,10 @@ select {
 
 .games-table th {
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.03em;
 }
 
 .games-table tbody tr {
@@ -180,7 +246,7 @@ select {
   text-align: center;
   border-radius: 4px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   color: #fff;
 }
 
@@ -194,7 +260,7 @@ select {
   background: var(--draw);
 }
 
-/* ------- Analyzer layout ------- */
+/* ---------------- Analyzer ---------------- */
 .analyzer {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -216,25 +282,17 @@ select {
   width: 22px;
   border-radius: 4px;
   overflow: hidden;
-  position: relative;
-  background: #403d3a;
-  display: flex;
-  flex-direction: column;
+  background: #45413c;
+  border: 1px solid var(--border-strong);
 }
 
 .eval-bar .white-part {
-  background: #f0f0f0;
-  width: 100%;
-  transition: height 0.25s ease;
+  background: #fafafa;
 }
 
 .eval-bar .eval-num {
-  position: absolute;
-  left: 0;
-  right: 0;
-  text-align: center;
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .side-panel {
@@ -246,17 +304,21 @@ select {
 
 .move-list {
   display: grid;
-  grid-template-columns: 36px 1fr 1fr;
+  grid-template-columns: 38px 1fr 1fr;
   gap: 2px 6px;
   font-size: 14px;
   max-height: 320px;
   overflow-y: auto;
+  /* Required: the current-move scroll logic measures offsetTop against this
+     container, so it must be the offsetParent. */
+  position: relative;
 }
 
 .move-list .movenum {
   color: var(--muted);
   text-align: right;
   padding: 3px 4px;
+  font-weight: 600;
 }
 
 .move-cell {
@@ -266,27 +328,16 @@ select {
   padding: 3px 6px;
   border-radius: 4px;
   cursor: pointer;
+  font-weight: 600;
 }
 
 .move-cell:hover {
-  background: var(--panel-2);
+  background: var(--panel-3);
 }
 
 .move-cell.current {
   background: var(--accent);
-  color: #fff;
-}
-
-.class-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 700;
+  color: var(--accent-ink);
 }
 
 .toolbar {
@@ -299,13 +350,14 @@ select {
 .accuracy-row {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 
 .acc-box {
   flex: 1;
   text-align: center;
   background: var(--panel-2);
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 10px;
 }
@@ -313,40 +365,48 @@ select {
 .acc-box .big {
   font-size: 26px;
   font-weight: 800;
+  color: var(--text);
 }
 
 .summary-counts {
   display: grid;
   grid-template-columns: 1fr auto auto;
-  gap: 4px 12px;
+  gap: 6px 12px;
   font-size: 13px;
+  align-items: center;
 }
 
 .eval-graph {
   width: 100%;
-  height: 90px;
+  height: 96px;
   display: block;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
 }
 
 .explain-box {
   background: var(--panel-2);
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 12px;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
+  color: var(--text);
 }
 
 .variation-tag {
   display: inline-block;
-  background: #3b4a5a;
-  color: #cfe0f0;
+  background: #dce7f2;
+  color: #27496b;
+  border: 1px solid #b6cce0;
   border-radius: 4px;
   padding: 2px 8px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
-/* ------- Puzzles ------- */
+/* ---------------- Puzzles ---------------- */
 .puzzle-layout {
   display: grid;
   grid-template-columns: auto 320px;
@@ -365,6 +425,7 @@ select {
   justify-content: space-between;
   padding: 8px 10px;
   background: var(--panel-2);
+  border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 14px;
 }
@@ -377,13 +438,15 @@ select {
 }
 
 .feedback.correct {
-  background: #2f3f22;
-  color: var(--win);
+  background: var(--ok-bg);
+  border: 1px solid #bcd79a;
+  color: #3c6120;
 }
 
 .feedback.wrong {
-  background: #3a2422;
-  color: #f3b6b4;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: #8d2522;
 }
 
 .category-tabs {
@@ -394,22 +457,42 @@ select {
 }
 
 .category-tabs button {
-  background: var(--panel-2);
+  background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 7px 12px;
   font-size: 13px;
   font-weight: 600;
 }
 
+.category-tabs button:hover {
+  background: var(--panel-2);
+}
+
 .category-tabs button.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
-/* ------- Settings ------- */
+/* Review-mode banner while scrubbing a puzzle's history. */
+.review-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #fff6da;
+  border: 1px solid #e8d08a;
+  color: #6b5312;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 10px;
+}
+
+/* ---------------- Settings ---------------- */
 .settings-form {
   display: flex;
   flex-direction: column;
@@ -424,37 +507,42 @@ select {
 }
 
 .field label {
-  font-weight: 600;
+  font-weight: 700;
   font-size: 14px;
 }
 
 .field .hint {
   font-size: 12px;
   color: var(--muted);
+  line-height: 1.5;
 }
 
 .test-result {
   font-size: 13px;
   padding: 6px 10px;
   border-radius: 6px;
+  font-weight: 600;
 }
 
 .test-result.ok {
-  background: #2f3f22;
-  color: var(--win);
+  background: var(--ok-bg);
+  border: 1px solid #bcd79a;
+  color: #3c6120;
 }
 
 .test-result.fail {
-  background: #3a2422;
-  color: #f3b6b4;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: #8d2522;
 }
 
+/* ---------------- Misc ---------------- */
 .spinner {
   display: inline-block;
   width: 16px;
   height: 16px;
-  border: 2px solid var(--muted);
-  border-top-color: transparent;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
   vertical-align: middle;
@@ -468,7 +556,7 @@ select {
 
 .progress-bar {
   height: 8px;
-  background: var(--panel-2);
+  background: var(--panel-3);
   border-radius: 4px;
   overflow: hidden;
 }

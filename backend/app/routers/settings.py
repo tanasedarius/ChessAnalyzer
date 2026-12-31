@@ -21,6 +21,7 @@ def get_settings_dto(session: Session = Depends(get_app_session)) -> SettingsDTO
         analysis_depth=cfg.resolve_analysis_depth(session),
         stockfish_path=cfg.resolve_stockfish_path(session),
         gemini_key_set=bool(cfg.resolve_gemini_key(session)),
+        gemini_model=cfg.resolve_gemini_model(session),
         puzzle_min_rating=lo,
         puzzle_max_rating=hi,
     )
@@ -40,6 +41,9 @@ def update_settings(
     if body.gemini_api_key is not None:
         # Empty string clears the stored key.
         cfg.set_value(session, cfg.GEMINI_API_KEY, body.gemini_api_key.strip())
+    if body.gemini_model is not None:
+        # Empty string falls back to the env/default model.
+        cfg.set_value(session, cfg.GEMINI_MODEL, body.gemini_model.strip())
     if body.puzzle_min_rating is not None:
         cfg.set_value(session, cfg.PUZZLE_MIN_RATING, str(body.puzzle_min_rating))
     if body.puzzle_max_rating is not None:
@@ -60,7 +64,10 @@ async def test_gemini(session: Session = Depends(get_app_session)) -> Connection
     if not key:
         return ConnectionTest(ok=False, message="No Gemini API key configured.")
     try:
-        await gemini.explain(key, "Reply with the single word: ok")
+        await gemini.explain(key, "Reply with the single word: ok",
+                             cfg.resolve_gemini_model(session))
     except gemini.GeminiError as exc:
         return ConnectionTest(ok=False, message=exc.message)
-    return ConnectionTest(ok=True, message="Gemini key works.")
+    return ConnectionTest(
+        ok=True, message=f"Gemini works ({cfg.resolve_gemini_model(session)})."
+    )

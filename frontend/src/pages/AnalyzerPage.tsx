@@ -8,9 +8,18 @@ import type { ExploreResponse, GameDetail, MoveDTO } from '../api/types';
 import { parsePgn } from '../chess/pgn';
 import { classStyle } from '../chess/classification';
 import { formatEval } from '../chess/eval';
+import {
+  ANIMATION_MS,
+  BOARD_STYLE,
+  DARK_SQUARE,
+  LAST_MOVE_HIGHLIGHT,
+  LIGHT_SQUARE,
+} from '../chess/boardTheme';
 import { EvalBar } from '../components/EvalBar';
 import { EvalGraph } from '../components/EvalGraph';
 import { MoveList } from '../components/MoveList';
+import { MoveBadgeOverlay } from '../components/MoveBadgeOverlay';
+import { ClassificationIcon } from '../components/ClassificationIcon';
 import { GameSummary } from '../components/GameSummary';
 import { useGameNavigation } from '../hooks/useGameNavigation';
 import { Spinner } from '../components/Spinner';
@@ -200,12 +209,12 @@ export function AnalyzerPage() {
   // Highlight the move just played on the mainline board. The library expects
   // style objects as Record<string, string | number>, not React CSSProperties.
   const lastPly = nav.ply > 0 ? replay.plies[nav.ply - 1] : undefined;
-  const highlight: Record<string, string | number> = {
-    background: 'rgba(129,182,76,0.45)',
-  };
   const squareStyles: Partial<Record<Square, Record<string, string | number>>> =
     !exploring && lastPly
-      ? { [lastPly.from as Square]: highlight, [lastPly.to as Square]: highlight }
+      ? {
+          [lastPly.from as Square]: LAST_MOVE_HIGHLIGHT,
+          [lastPly.to as Square]: LAST_MOVE_HIGHLIGHT,
+        }
       : {};
 
   return (
@@ -237,15 +246,27 @@ export function AnalyzerPage() {
         <div className="board-column">
           <EvalBar cp={barEval} flipped={flipped} />
           <div>
-            <div className="board-wrap">
+            <div className="board-wrap" style={{ position: 'relative' }}>
               <Chessboard
                 position={boardFen}
                 boardOrientation={flipped ? 'black' : 'white'}
                 arePiecesDraggable={exploring}
                 onPieceDrop={onPieceDrop}
                 customSquareStyles={squareStyles}
-                customBoardStyle={{ borderRadius: 6 }}
+                customBoardStyle={BOARD_STYLE}
+                customLightSquareStyle={LIGHT_SQUARE}
+                customDarkSquareStyle={DARK_SQUARE}
+                animationDuration={ANIMATION_MS}
               />
+              {/* Classification badge on the move's destination square. Only on
+                  the analysed mainline — never while exploring a variation. */}
+              {!exploring && lastPly && currentMove?.classification && (
+                <MoveBadgeOverlay
+                  square={lastPly.to}
+                  classification={currentMove.classification}
+                  flipped={flipped}
+                />
+              )}
             </div>
 
             <div className="toolbar" style={{ marginTop: 10 }}>
@@ -285,10 +306,18 @@ export function AnalyzerPage() {
                       const s = classStyle(currentMove.classification);
                       return s ? (
                         <span
-                          className="class-badge"
-                          style={{ background: s.color, color: s.text }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            verticalAlign: 'middle',
+                          }}
                         >
-                          {s.symbol} {s.label}
+                          <ClassificationIcon
+                            classification={currentMove.classification}
+                            size={18}
+                          />
+                          <strong style={{ color: s.color }}>{s.label}</strong>
                         </span>
                       ) : null;
                     })()}

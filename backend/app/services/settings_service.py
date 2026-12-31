@@ -13,6 +13,7 @@ from ..models import Setting
 
 # Keys the user may override at runtime via the Settings screen.
 GEMINI_API_KEY = "gemini_api_key"
+GEMINI_MODEL = "gemini_model"
 STOCKFISH_PATH = "stockfish_path"
 ANALYSIS_DEPTH = "analysis_depth"
 DEFAULT_USERNAME = "default_username"
@@ -45,6 +46,10 @@ def resolve_stockfish_path(session: Session) -> str:
 
 def resolve_gemini_key(session: Session) -> str:
     return _get(session, GEMINI_API_KEY) or get_settings().gemini_api_key
+
+
+def resolve_gemini_model(session: Session) -> str:
+    return _get(session, GEMINI_MODEL) or get_settings().gemini_model
 
 
 def resolve_analysis_depth(session: Session) -> int:

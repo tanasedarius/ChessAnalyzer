@@ -189,6 +189,7 @@ class SettingsDTO(BaseModel):
     analysis_depth: int
     stockfish_path: str
     gemini_key_set: bool
+    gemini_model: str
     puzzle_min_rating: int | None
     puzzle_max_rating: int | None
 
@@ -198,6 +199,7 @@ class SettingsUpdate(BaseModel):
     analysis_depth: int | None = None
     stockfish_path: str | None = None
     gemini_api_key: str | None = None  # write-only; never returned
+    gemini_model: str | None = None
     puzzle_min_rating: int | None = None
     puzzle_max_rating: int | None = None
 

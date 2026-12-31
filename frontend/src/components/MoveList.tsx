@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef } from 'react';
 import type { MoveDTO } from '../api/types';
 import { classStyle } from '../chess/classification';
+import { ClassificationIcon } from './ClassificationIcon';
 
 // Two-column (white/black) SAN move list with per-move classification badges.
 // currentPly is the ply currently shown on the board (0 = start position).
@@ -16,9 +17,25 @@ export function MoveList({
   const containerRef = useRef<HTMLDivElement>(null);
   const currentRef = useRef<HTMLDivElement>(null);
 
-  // Keep the current move scrolled into view as you navigate.
+  // Keep the current move visible as you navigate, WITHOUT scrolling the page.
+  // `scrollIntoView` bubbles up and moves the window too, which pushed the board
+  // out of view on every arrow-key press. Adjusting the container's own
+  // scrollTop touches nothing outside this list.
   useEffect(() => {
-    currentRef.current?.scrollIntoView({ block: 'nearest' });
+    const container = containerRef.current;
+    const active = currentRef.current;
+    if (!container || !active) return;
+
+    const viewTop = container.scrollTop;
+    const viewBottom = viewTop + container.clientHeight;
+    const itemTop = active.offsetTop;
+    const itemBottom = itemTop + active.offsetHeight;
+
+    if (itemTop < viewTop) {
+      container.scrollTop = itemTop;
+    } else if (itemBottom > viewBottom) {
+      container.scrollTop = itemBottom - container.clientHeight;
+    }
   }, [currentPly]);
 
   // Group plies into full moves: [{num, white?, black?}].
@@ -46,13 +63,11 @@ export function MoveList({
       >
         <span>{m.san}</span>
         {style && (
-          <span
-            className="class-badge"
+          <ClassificationIcon
+            classification={m.classification}
+            size={16}
             title={style.label}
-            style={{ background: style.color, color: style.text }}
-          >
-            {style.symbol}
-          </span>
+          />
         )}
       </div>
     );

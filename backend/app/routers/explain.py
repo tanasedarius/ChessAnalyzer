@@ -107,7 +107,9 @@ async def explain_move(
     )
 
     try:
-        text = await gemini.explain(api_key, prompt)
+        text = await gemini.explain(
+            api_key, prompt, cfg.resolve_gemini_model(session)
+        )
     except gemini.GeminiError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
 

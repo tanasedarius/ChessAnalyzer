@@ -33,6 +33,10 @@ class EvalResult:
     best_move_uci: str
     best_move_san: str
     pv_uci: list[str]
+    # Eval (White POV) of the engine's SECOND-best line, when the caller asked
+    # for multipv >= 2. None when only one line was requested, or when the
+    # position has a single legal move (there is no alternative).
+    second_best_cp: int | None = None
 
 
 def score_to_cp_white(score: chess.engine.PovScore) -> int:
@@ -96,14 +100,48 @@ class EnginePool:
         handle.lock.acquire()
         return handle
 
-    def _analyse_sync(self, board: chess.Board, depth: int) -> EvalResult:
+    @staticmethod
+    def _terminal_result(board: chess.Board) -> EvalResult:
+        """Encode a finished position without calling the engine.
+
+        Stockfish cannot search a position where the game is already over (it
+        has no legal moves to return), so we derive the score directly. Uses the
+        same White-POV convention as `score_to_cp_white`.
+        """
+        if board.is_checkmate():
+            # The side to move has been mated.
+            cp = -MATE_SCORE if board.turn == chess.WHITE else MATE_SCORE
+        else:
+            # Stalemate, insufficient material, repetition, fifty-move.
+            cp = 0
+        return EvalResult(
+            score_cp=cp, best_move_uci="", best_move_san="", pv_uci=[]
+        )
+
+    def _analyse_sync(
+        self, board: chess.Board, depth: int, multipv: int = 1
+    ) -> EvalResult:
+        if board.is_game_over():
+            return self._terminal_result(board)
+
         handle = self._acquire()
         try:
-            info = handle.engine.analyse(
-                board, chess.engine.Limit(depth=depth)
-            )
-            score = info["score"]
-            pv_moves = info.get("pv", []) or []
+            limit = chess.engine.Limit(depth=depth)
+            second_cp: int | None = None
+
+            if multipv > 1:
+                # python-chess returns a LIST of info dicts when multipv is set,
+                # ordered best-first (we sort defensively on the multipv rank).
+                infos = handle.engine.analyse(board, limit, multipv=multipv)
+                infos = sorted(infos, key=lambda i: int(i.get("multipv", 1)))
+                primary = infos[0]
+                if len(infos) > 1:
+                    second_cp = score_to_cp_white(infos[1]["score"])
+            else:
+                primary = handle.engine.analyse(board, limit)
+
+            score = primary["score"]
+            pv_moves = primary.get("pv", []) or []
             best = pv_moves[0] if pv_moves else None
             best_san = board.san(best) if best else ""
             return EvalResult(
@@ -111,14 +149,23 @@ class EnginePool:
                 best_move_uci=best.uci() if best else "",
                 best_move_san=best_san,
                 pv_uci=[m.uci() for m in pv_moves],
+                second_best_cp=second_cp,
             )
         finally:
             handle.lock.release()
 
-    async def analyse(self, board: chess.Board, depth: int) -> EvalResult:
-        """Analyse a position asynchronously (runs in a worker thread)."""
+    async def analyse(
+        self, board: chess.Board, depth: int, multipv: int = 1
+    ) -> EvalResult:
+        """Analyse a position asynchronously (runs in a worker thread).
+
+        Pass multipv=2 to also get the second-best line's eval, which the move
+        classifier needs to recognise "only move" situations ("Great").
+        """
         # Copy the board so the worker thread owns its own object.
-        return await asyncio.to_thread(self._analyse_sync, board.copy(), depth)
+        return await asyncio.to_thread(
+            self._analyse_sync, board.copy(), depth, multipv
+        )
 
     def shutdown(self) -> None:
         for handle in self._handles:

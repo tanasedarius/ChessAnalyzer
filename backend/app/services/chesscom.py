@@ -30,6 +30,9 @@ def _client() -> httpx.AsyncClient:
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
         timeout=httpx.Timeout(20.0),
         follow_redirects=True,
+        # Same IPv6 precaution as the Gemini client: bind IPv4 so a broken v6
+        # route cannot stall requests.
+        transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
     )
 
 

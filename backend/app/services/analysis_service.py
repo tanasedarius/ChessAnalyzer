@@ -20,11 +20,21 @@ import chess.pgn
 from ..db import AppSession
 from ..models import Game, GameAnalysisMeta, MoveAnalysis
 from . import classification as clf
-from .engine import EnginePool, get_pool
+from .engine import EvalResult, get_pool
 
 # Guard against launching two analyses for the same game concurrently.
 _in_progress: set[str] = set()
 _in_progress_lock = asyncio.Lock()
+
+# Stand-in "gap to the next-best move" when the position has exactly one legal
+# move: there is no alternative, so the played move is trivially the only one.
+ONLY_MOVE_GAP = 10_000
+
+# Depth for the auxiliary multipv=2 "gap probe" (see `_run`). The gap only feeds
+# a coarse 150cp "was this the only move?" test, so it does not need the full
+# search depth — and a full-depth multipv=2 search costs ~3x a multipv=1 one,
+# which would wipe out the single-pass saving. Capped by the analysis depth.
+GAP_PROBE_DEPTH = 8
 
 
 async def start_analysis(game_id: str, stockfish_path: str, depth: int) -> bool:
@@ -81,26 +91,59 @@ async def _run(game_id: str, stockfish_path: str, depth: int) -> None:
             session.delete(row)
         session.commit()
 
-        board = parsed.board()
-        total = len(moves)
-        move_rows: list[MoveAnalysis] = []
+        # --- SINGLE-PASS EVALUATION -------------------------------------- #
+        # The position *after* move N is the same position as the one *before*
+        # move N+1, so evaluating both per move would search every interior node
+        # twice. Instead we walk the mainline once and evaluate each distinct
+        # node exactly once at full depth: node i is the position after i plies
+        # (node 0 = the start). Move N then reuses node[N-1] (eval before + best
+        # move + PV) and node[N].score_cp (eval after) — no re-search.
+        #
+        # Alongside each pre-move node we run one cheap multipv=2 "gap probe" at
+        # GAP_PROBE_DEPTH purely to learn how far the best move is ahead of the
+        # second-best, which the classifier needs for the "Great" label. Running
+        # the MAIN search at multipv=2 was measured ~3x slower than multipv=1,
+        # so keeping the probe shallow and separate is what makes this a net win.
+        nodes: list[chess.Board] = []
+        walker = parsed.board()
+        nodes.append(walker.copy())
+        for move in moves:
+            walker.push(move)
+            nodes.append(walker.copy())
 
-        # We need the eval BEFORE each move (= eval of the resulting position of
-        # the previous analysis). Evaluate the start position once, then after
-        # each move evaluate the new position; the "best move" for classifying
-        # move N comes from analysing the position BEFORE move N.
+        probe_depth = min(GAP_PROBE_DEPTH, depth)
+        total_nodes = len(nodes)
+        node_evals: list[EvalResult] = []
+        gaps: list[int] = []
         try:
-            for i, move in enumerate(moves):
-                row = await _analyse_one(pool, board, move, i + 1, depth)
-                move_rows.append(row)
-                board.push(move)
-                # Progress update roughly every few plies to limit DB writes.
-                if (i + 1) % 2 == 0 or i + 1 == total:
-                    _set_meta(session, game_id, progress=(i + 1) / total)
+            for i, node_board in enumerate(nodes):
+                node_evals.append(await pool.analyse(node_board, depth, 1))
+                if i < len(moves):
+                    # Probe immediately after the full search so it reuses the
+                    # engine's warm transposition table for this position.
+                    probe = await pool.analyse(node_board, probe_depth, 2)
+                    gaps.append(
+                        _second_best_gap(probe, node_board.turn == chess.WHITE)
+                    )
+                if (i + 1) % 2 == 0 or i + 1 == total_nodes:
+                    _set_meta(session, game_id, progress=(i + 1) / total_nodes)
         except Exception as exc:  # engine died / missing
             _set_meta(session, game_id, status="error",
                       error=f"Engine error during analysis: {exc}")
             return
+
+        move_rows = [
+            _build_move_row(
+                board_before=nodes[i],
+                move=move,
+                ply=i + 1,
+                before=node_evals[i],
+                after=node_evals[i + 1],
+                fen_after=nodes[i + 1].fen(),
+                second_best_gap=gaps[i],
+            )
+            for i, move in enumerate(moves)
+        ]
 
         for row in move_rows:
             row.game_id = game_id
@@ -115,51 +158,62 @@ async def _run(game_id: str, stockfish_path: str, depth: int) -> None:
             _in_progress.discard(game_id)
 
 
-async def _analyse_one(
-    pool: EnginePool, board: chess.Board, move: chess.Move, ply: int, depth: int
+def _second_best_gap(probe: EvalResult, white_to_move: bool) -> int:
+    """How far the best move is ahead of the second-best, in the mover's POV.
+
+    Both evals come from the same multipv probe, so they are directly
+    comparable. A position with a single legal move reports no second line,
+    which we treat as an infinite gap (it genuinely is the only move).
+    """
+    if probe.second_best_cp is None:
+        return ONLY_MOVE_GAP
+    sign = 1 if white_to_move else -1
+    return max(0, (probe.score_cp - probe.second_best_cp) * sign)
+
+
+def _build_move_row(
+    *,
+    board_before: chess.Board,
+    move: chess.Move,
+    ply: int,
+    before: EvalResult,
+    after: EvalResult,
+    fen_after: str,
+    second_best_gap: int | None = None,
 ) -> MoveAnalysis:
-    """Analyse the position before `move`, then build a MoveAnalysis row."""
-    white_to_move = board.turn == chess.WHITE
+    """Classify one move from already-computed node evals (no new searches)."""
+    white_to_move = board_before.turn == chess.WHITE
     color = "white" if white_to_move else "black"
-    move_number = board.fullmove_number
-    san = board.san(move)
-    fen_before = board.fen()
 
-    # Eval + best line for the position BEFORE the move.
-    before = await pool.analyse(board, depth)
     eval_before_white = before.score_cp
-    best_eval_white = before.score_cp  # best move keeps the engine's own eval
-
-    # Eval AFTER the played move (from the resulting position, flipped POV handled
-    # downstream because evals are always White-POV).
-    after_board = board.copy()
-    after_board.push(move)
-    after = await pool.analyse(after_board, depth)
+    # With best play the engine's own eval of the pre-move position stands.
+    best_eval_white = before.score_cp
     eval_after_white = after.score_cp
-    fen_after = after_board.fen()
 
     best_move = (
         chess.Move.from_uci(before.best_move_uci) if before.best_move_uci else None
     )
 
     ctx = clf.MoveContext(
-        board_before=board.copy(),
+        board_before=board_before.copy(),
         played_move=move,
         eval_before_white=eval_before_white,
         eval_after_white=eval_after_white,
         best_eval_white=best_eval_white,
         best_move=best_move,
         ply=ply,
+        second_best_gap=second_best_gap,
+        pv_uci=list(before.pv_uci),
     )
     label, cpl = clf.classify_move(ctx)
 
     return MoveAnalysis(
         ply=ply,
-        move_number=move_number,
+        move_number=board_before.fullmove_number,
         color=color,
-        san=san,
+        san=board_before.san(move),
         uci=move.uci(),
-        fen_before=fen_before,
+        fen_before=board_before.fen(),
         fen_after=fen_after,
         eval_before=eval_before_white,
         eval_after=eval_after_white,
@@ -181,6 +235,10 @@ def _finalise_summary(
     black_cpls: list[int] = []
     white_counts: dict[str, int] = {}
     black_counts: dict[str, int] = {}
+    # Win% (0..100, each player's own POV) at each of their positions. Feeds the
+    # volatility weighting in the accuracy blend.
+    white_wps: list[float] = []
+    black_wps: list[float] = []
 
     biggest_swing = -1
     turning: dict | None = None
@@ -199,10 +257,12 @@ def _finalise_summary(
         if white_pov:
             white_accs.append(acc)
             white_cpls.append(r.cpl)
+            white_wps.append(wp_before * 100.0)
             white_counts[r.classification] = white_counts.get(r.classification, 0) + 1
         else:
             black_accs.append(acc)
             black_cpls.append(r.cpl)
+            black_wps.append(wp_before * 100.0)
             black_counts[r.classification] = black_counts.get(r.classification, 0) + 1
 
         # Turning point: largest absolute swing in White-POV eval across a move.
@@ -222,8 +282,8 @@ def _finalise_summary(
         meta = GameAnalysisMeta(game_id=game.id)
         session.add(meta)
 
-    meta.white_accuracy = round(clf.game_accuracy(white_accs), 1)
-    meta.black_accuracy = round(clf.game_accuracy(black_accs), 1)
+    meta.white_accuracy = round(clf.game_accuracy(white_accs, white_wps), 1)
+    meta.black_accuracy = round(clf.game_accuracy(black_accs, black_wps), 1)
     meta.white_acpl = round(sum(white_cpls) / len(white_cpls), 1) if white_cpls else 0.0
     meta.black_acpl = round(sum(black_cpls) / len(black_cpls), 1) if black_cpls else 0.0
     meta.white_counts = json.dumps(white_counts)

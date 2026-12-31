@@ -157,6 +157,7 @@ export interface SettingsDTO {
   analysis_depth: number;
   stockfish_path: string;
   gemini_key_set: boolean;
+  gemini_model: string;
   puzzle_min_rating: number | null;
   puzzle_max_rating: number | null;
 }
@@ -166,6 +167,7 @@ export interface SettingsUpdate {
   analysis_depth?: number;
   stockfish_path?: string;
   gemini_api_key?: string;
+  gemini_model?: string;
   puzzle_min_rating?: number;
   puzzle_max_rating?: number;
 }

@@ -43,6 +43,7 @@ cp .env.example .env
 | --- | --- | --- |
 | `STOCKFISH_PATH` | `stockfish` | Path to the Stockfish binary. |
 | `GEMINI_API_KEY` | *(empty)* | Optional. Enables AI move explanations. |
+| `GEMINI_MODEL` | `gemini-flash-latest` | Gemini model for explanations. |
 | `ANALYSIS_DEPTH` | `18` | Default Stockfish search depth. |
 | `APP_DB_PATH` | `data/app.db` | Mutable app database. |
 | `PUZZLE_DB_PATH` | `data/puzzles.db` | Committed puzzle database. |
@@ -59,6 +60,13 @@ AI explanations use the Gemini free tier. To enable them:
 
 Without a key, everything works except the "Explain this move" button, which is
 disabled with a tooltip.
+
+**Model note:** the default is `gemini-flash-latest`. Older pinned names such as
+`gemini-2.0-flash` now return 404 on new free-tier keys, so prefer the rolling
+`-latest` alias. Change it via `GEMINI_MODEL` or in the Settings screen. These
+are "thinking" models, so the client disables the thinking budget and allows a
+larger output cap — otherwise they spend the whole allowance on hidden reasoning
+and return empty text.
 
 ---
 

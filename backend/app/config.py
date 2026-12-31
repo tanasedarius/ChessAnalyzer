@@ -28,6 +28,7 @@ class Settings(BaseSettings):
 
     stockfish_path: str = "stockfish"
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-flash-latest"
     analysis_depth: int = 18
 
     app_db_path: str = "data/app.db"

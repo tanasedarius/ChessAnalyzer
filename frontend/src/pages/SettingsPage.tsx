@@ -12,6 +12,7 @@ export function SettingsPage() {
   const [stockfishPath, setStockfishPath] = useState('stockfish');
   const [geminiKey, setGeminiKey] = useState('');
   const [geminiKeySet, setGeminiKeySet] = useState(false);
+  const [geminiModel, setGeminiModel] = useState('');
   const [minRating, setMinRating] = useState<string>('');
   const [maxRating, setMaxRating] = useState<string>('');
 
@@ -31,6 +32,7 @@ export function SettingsPage() {
     setDepth(settings.analysis_depth);
     setStockfishPath(settings.stockfish_path);
     setGeminiKeySet(settings.gemini_key_set);
+    setGeminiModel(settings.gemini_model);
     setMinRating(settings.puzzle_min_rating?.toString() ?? '');
     setMaxRating(settings.puzzle_max_rating?.toString() ?? '');
   }, [settings]);
@@ -43,6 +45,7 @@ export function SettingsPage() {
       default_username: username,
       analysis_depth: depth,
       stockfish_path: stockfishPath,
+      gemini_model: geminiModel.trim(),
       puzzle_min_rating: minRating ? Number(minRating) : undefined,
       puzzle_max_rating: maxRating ? Number(maxRating) : undefined,
     };
@@ -158,6 +161,18 @@ export function SettingsPage() {
             </a>
             . Stored in the local app DB, never committed. Optional — the app
             works fully without it except AI explanations.
+          </span>
+          <label style={{ fontWeight: 600, fontSize: 13, marginTop: 4 }}>
+            Model
+          </label>
+          <input
+            value={geminiModel}
+            onChange={(e) => setGeminiModel(e.target.value)}
+            placeholder="gemini-flash-latest"
+          />
+          <span className="hint">
+            Use the rolling <code>-latest</code> alias. Pinned names such as{' '}
+            <code>gemini-2.0-flash</code> return 404 on current free-tier keys.
           </span>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             <button

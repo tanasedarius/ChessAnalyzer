@@ -3,9 +3,40 @@ import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { api, ApiError } from '../api/client';
 import type { PuzzleDTO, RatingDTO } from '../api/types';
+import {
+  ANIMATION_MS,
+  BOARD_STYLE,
+  DARK_SQUARE,
+  LAST_MOVE_HIGHLIGHT,
+  LIGHT_SQUARE,
+} from '../chess/boardTheme';
 import { Spinner } from '../components/Spinner';
 
-type Phase = 'loading' | 'playing' | 'solved' | 'failed' | 'error' | 'empty';
+// 'intro' = the puzzle's opening opponent move is animating in; the board is
+// visible but not yet playable.
+type Phase =
+  | 'loading'
+  | 'intro'
+  | 'playing'
+  | 'solved'
+  | 'failed'
+  | 'error'
+  | 'empty';
+
+/** One position in the puzzle's move history. Entry 0 is the starting FEN. */
+interface PlyEntry {
+  fen: string;
+  san: string;
+  from: string;
+  to: string;
+}
+
+// Delay before an opponent reply is pushed to the board. The move is applied on
+// a later tick so react-chessboard sees a position *change* and slides the
+// piece, instead of both moves collapsing into one instant jump.
+const REPLY_DELAY_MS = 320;
+// Slightly longer for the puzzle's opening move so the start position registers.
+const INTRO_DELAY_MS = 420;
 
 // Convert a UCI move (e.g. "e2e4", "e7e8q") into chess.js move fields.
 function uciToMove(uci: string): { from: string; to: string; promotion?: string } {
@@ -25,17 +56,70 @@ export function PuzzlesPage() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [error, setError] = useState<string | null>(null);
 
-  // Live board + solving state.
-  const [fen, setFen] = useState<string>('');
+  // Solve state.
   const [solution, setSolution] = useState<string[]>([]); // full UCI solution
-  const [solveIndex, setSolveIndex] = useState(0); // next solution move the user must find
+  const [solveIndex, setSolveIndex] = useState(0); // next solution ply to find
   const [message, setMessage] = useState<string>('');
   const [ratingDelta, setRatingDelta] = useState<string>('');
   const [recentIds, setRecentIds] = useState<string[]>([]);
-
-  // Orientation: the side to move *after* the opponent's first move.
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
+
+  // Move history + which entry is on screen. viewIndex < last => review mode.
+  // The ref is authoritative so `pushMove` never has to nest state updates.
+  const [history, setHistory] = useState<PlyEntry[]>([]);
+  const [viewIndex, setViewIndex] = useState(0);
+  const historyRef = useRef<PlyEntry[]>([]);
+
   const chessRef = useRef<Chess>(new Chess());
+  // Pending animation timers, so a fast solver or a puzzle switch can never
+  // leave a stale reply to fire onto the next puzzle's board.
+  const timersRef = useRef<number[]>([]);
+
+  const clearTimers = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  const later = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    timersRef.current.push(id);
+  }, []);
+
+  // Drop any pending timers when the page unmounts.
+  useEffect(() => clearTimers, [clearTimers]);
+
+  const lastIndex = history.length - 1;
+  const isLive = viewIndex >= lastIndex;
+  const inReview = history.length > 1 && !isLive;
+
+  /** Replace the history and choose which entry to show (default: the latest). */
+  const applyHistory = useCallback((entries: PlyEntry[], view?: number) => {
+    historyRef.current = entries;
+    setHistory(entries);
+    setViewIndex(view ?? entries.length - 1);
+  }, []);
+
+  /** Append a move to both the authoritative board and the visible history. */
+  const pushMove = useCallback(
+    (uci: string): boolean => {
+      try {
+        const mv = chessRef.current.move(uciToMove(uci));
+        applyHistory([
+          ...historyRef.current,
+          {
+            fen: chessRef.current.fen(),
+            san: mv.san,
+            from: mv.from,
+            to: mv.to,
+          },
+        ]);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [applyHistory],
+  );
 
   const loadRatings = useCallback(async () => {
     try {
@@ -49,8 +133,7 @@ export function PuzzlesPage() {
   useEffect(() => {
     void (async () => {
       try {
-        const cats = await api.puzzleCategories();
-        setCategories(cats);
+        setCategories(await api.puzzleCategories());
       } catch (err) {
         setError(err instanceof ApiError ? err.message : String(err));
         setPhase('empty');
@@ -61,38 +144,47 @@ export function PuzzlesPage() {
 
   const loadPuzzle = useCallback(
     async (cat: string) => {
+      clearTimers();
       setPhase('loading');
       setError(null);
       setMessage('');
       setRatingDelta('');
+      applyHistory([], 0);
       try {
         const p = await api.nextPuzzle(cat || undefined, recentIds.slice(-30));
         const sol = await api.puzzleSolution(p.id);
         setPuzzle(p);
         setSolution(sol.moves);
-        setSolveIndex(0);
 
-        // Set up the board: Lichess puzzles start with the OPPONENT's move,
-        // which we auto-play. The user then solves from the resulting position.
-        const chess = new Chess(p.fen);
+        // Lichess puzzles open with the OPPONENT's move, so the solver plays
+        // the side that is NOT to move in the raw FEN.
+        const board = new Chess(p.fen);
+        setOrientation(board.turn() === 'w' ? 'black' : 'white');
+
+        // Show the position *before* that opening move, then animate it in.
+        chessRef.current = board;
+        applyHistory([{ fen: p.fen, san: '', from: '', to: '' }], 0);
+        setSolveIndex(0);
+        setPhase('intro');
+
         if (sol.moves.length > 0) {
-          chess.move(uciToMove(sol.moves[0]));
+          later(() => {
+            pushMove(sol.moves[0]);
+            setSolveIndex(1);
+            setPhase('playing');
+          }, INTRO_DELAY_MS);
+        } else {
+          setPhase('playing');
         }
-        chessRef.current = chess;
-        setFen(chess.fen());
-        // Side to move now is the solver's side.
-        setOrientation(chess.turn() === 'w' ? 'white' : 'black');
-        setSolveIndex(1); // index 0 was the auto-played opponent move
-        setPhase('playing');
       } catch (err) {
         setError(err instanceof ApiError ? err.message : String(err));
         setPhase('error');
       }
     },
-    [recentIds],
+    [recentIds, clearTimers, later, pushMove, applyHistory],
   );
 
-  // Load the first puzzle once categories arrive (default = overall).
+  // Load the first puzzle once categories arrive (default = all).
   useEffect(() => {
     if (categories.length > 0 && !puzzle && phase === 'loading') {
       void loadPuzzle('');
@@ -100,20 +192,29 @@ export function PuzzlesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categories]);
 
+  /** Finish the puzzle and expand history to the full solution for review. */
   const finish = useCallback(
     async (solved: boolean) => {
       if (!puzzle) return;
+      clearTimers();
       setPhase(solved ? 'solved' : 'failed');
-      // Reveal the full solution line on the board for review.
-      const chess = new Chess(puzzle.fen);
+
+      // Rebuild the whole line from the start so the user can scrub all of it.
+      const replay = new Chess(puzzle.fen);
+      const full: PlyEntry[] = [
+        { fen: puzzle.fen, san: '', from: '', to: '' },
+      ];
       for (const uci of solution) {
         try {
-          chess.move(uciToMove(uci));
+          const mv = replay.move(uciToMove(uci));
+          full.push({ fen: replay.fen(), san: mv.san, from: mv.from, to: mv.to });
         } catch {
           break;
         }
       }
-      setFen(chess.fen());
+      chessRef.current = replay;
+      applyHistory(full);
+
       try {
         const res = await api.puzzleResult(
           puzzle.id,
@@ -123,7 +224,9 @@ export function PuzzlesPage() {
         );
         const diff = res.overall_after - res.overall_before;
         setRatingDelta(
-          `Overall ${res.overall_after.toFixed(0)} (${diff >= 0 ? '+' : ''}${diff.toFixed(0)})`,
+          `Overall ${res.overall_after.toFixed(0)} (${
+            diff >= 0 ? '+' : ''
+          }${diff.toFixed(0)})`,
         );
         await loadRatings();
       } catch {
@@ -131,11 +234,12 @@ export function PuzzlesPage() {
       }
       setRecentIds((prev) => [...prev, puzzle.id].slice(-50));
     },
-    [puzzle, solution, loadRatings],
+    [puzzle, solution, loadRatings, clearTimers, applyHistory],
   );
 
   const onDrop = (from: string, to: string): boolean => {
-    if (phase !== 'playing' || !puzzle) return false;
+    // Review-only guard: no input unless we are playing AND at the live position.
+    if (phase !== 'playing' || !isLive || !puzzle) return false;
     const expected = solution[solveIndex];
     if (!expected) return false;
 
@@ -145,48 +249,98 @@ export function PuzzlesPage() {
       const mv = chess.move({ from, to, promotion: 'q' });
       playedUci = `${mv.from}${mv.to}${mv.promotion ?? ''}`;
     } catch {
-      return false; // illegal
+      return false; // illegal move
     }
+    // Undo immediately: pushMove below is the single place that mutates state,
+    // so the board and history can never drift apart.
+    chess.undo();
 
-    // Compare against the expected solution move (first 4 chars = from+to;
-    // promotion defaults to queen which matches typical puzzle solutions).
     const ok =
       playedUci === expected || playedUci.slice(0, 4) === expected.slice(0, 4);
     if (!ok) {
-      // Wrong move — undo it and mark failed.
-      chess.undo();
-      setMessage(`Not quite. The move was ${sanOf(puzzle.fen, solution, solveIndex)}.`);
+      setMessage(
+        `Not quite. The move was ${sanOf(puzzle.fen, solution, solveIndex)}.`,
+      );
       void finish(false);
       return false;
     }
 
-    setFen(chess.fen());
+    pushMove(expected);
     const nextIndex = solveIndex + 1;
 
     if (nextIndex >= solution.length) {
-      setMessage('Solved! 🎉');
+      setMessage('Solved!');
       void finish(true);
       return true;
     }
 
-    // Auto-play the opponent's reply (the next solution move).
-    const reply = solution[nextIndex];
-    chess.move(uciToMove(reply));
-    setFen(chess.fen());
-    setSolveIndex(nextIndex + 1);
+    // Animate the opponent's reply on a later tick.
+    setSolveIndex(nextIndex);
     setMessage('Correct — keep going.');
+    later(() => {
+      pushMove(solution[nextIndex]);
+      setSolveIndex(nextIndex + 1);
+    }, REPLY_DELAY_MS);
     return true;
   };
 
+  // Keyboard history navigation. Kept local rather than reusing the analyzer's
+  // hook because the history grows while you play: the hook clamps against a
+  // move count captured in its closure, which would fight the live position.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return;
+      const max = history.length - 1;
+      switch (e.key) {
+        case 'ArrowLeft':
+          e.preventDefault();
+          setViewIndex((i) => Math.max(0, i - 1));
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          setViewIndex((i) => Math.min(max, i + 1));
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          setViewIndex(0);
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          setViewIndex(max);
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [history.length]);
+
   const next = () => {
+    clearTimers();
     setPuzzle(null);
     void loadPuzzle(category);
+  };
+
+  const pickCategory = (cat: string) => {
+    setCategory(cat);
+    setPuzzle(null);
+    void loadPuzzle(cat);
   };
 
   const overall = useMemo(
     () => ratings.find((r) => r.category === 'overall'),
     [ratings],
   );
+
+  const shown = history[viewIndex];
+  const canPlay = phase === 'playing' && isLive;
+
+  // Highlight the move that produced the position on screen.
+  const squareStyles: Record<string, Record<string, string | number>> = {};
+  if (shown?.from && shown?.to) {
+    squareStyles[shown.from] = LAST_MOVE_HIGHLIGHT;
+    squareStyles[shown.to] = LAST_MOVE_HIGHLIGHT;
+  }
 
   return (
     <div>
@@ -203,11 +357,7 @@ export function PuzzlesPage() {
         <div className="category-tabs">
           <button
             className={category === '' ? 'active' : ''}
-            onClick={() => {
-              setCategory('');
-              setPuzzle(null);
-              void loadPuzzle('');
-            }}
+            onClick={() => pickCategory('')}
           >
             All
           </button>
@@ -215,11 +365,7 @@ export function PuzzlesPage() {
             <button
               key={c}
               className={category === c ? 'active' : ''}
-              onClick={() => {
-                setCategory(c);
-                setPuzzle(null);
-                void loadPuzzle(c);
-              }}
+              onClick={() => pickCategory(c)}
             >
               {c}
             </button>
@@ -231,14 +377,70 @@ export function PuzzlesPage() {
         <div className="board-wrap">
           {phase === 'loading' && <Spinner label="Loading puzzle…" />}
           {error && phase === 'error' && <div className="error">{error}</div>}
-          {fen && (
+
+          {shown && (
             <Chessboard
-              position={fen}
+              position={shown.fen}
               boardOrientation={orientation}
-              arePiecesDraggable={phase === 'playing'}
+              arePiecesDraggable={canPlay}
               onPieceDrop={onDrop}
-              customBoardStyle={{ borderRadius: 6 }}
+              customSquareStyles={squareStyles}
+              customBoardStyle={BOARD_STYLE}
+              customLightSquareStyle={LIGHT_SQUARE}
+              customDarkSquareStyle={DARK_SQUARE}
+              animationDuration={ANIMATION_MS}
             />
+          )}
+
+          {/* History controls */}
+          {history.length > 1 && (
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button
+                className="btn secondary"
+                onClick={() => setViewIndex(0)}
+                disabled={viewIndex === 0}
+                title="Start of puzzle"
+              >
+                ⏮
+              </button>
+              <button
+                className="btn secondary"
+                onClick={() => setViewIndex((i) => Math.max(0, i - 1))}
+                disabled={viewIndex === 0}
+                title="Previous move"
+              >
+                ◀
+              </button>
+              <button
+                className="btn secondary"
+                onClick={() => setViewIndex((i) => Math.min(lastIndex, i + 1))}
+                disabled={isLive}
+                title="Next move"
+              >
+                ▶
+              </button>
+              <button
+                className="btn secondary"
+                onClick={() => setViewIndex(lastIndex)}
+                disabled={isLive}
+                title="Latest position"
+              >
+                ⏭
+              </button>
+              <span className="muted" style={{ fontSize: 13 }}>
+                move {viewIndex} / {lastIndex}
+              </span>
+            </div>
+          )}
+
+          {/* Review-mode banner: input is disabled until you return to live. */}
+          {inReview && phase === 'playing' && (
+            <div className="review-banner">
+              <span>Reviewing an earlier position — moves are disabled.</span>
+              <button className="btn" onClick={() => setViewIndex(lastIndex)}>
+                Return to live
+              </button>
+            </div>
           )}
 
           {message && (
@@ -272,7 +474,37 @@ export function PuzzlesPage() {
                 Themes: {puzzle.themes.join(', ') || '—'}
               </div>
               <div className="muted" style={{ marginTop: 6 }}>
-                {orientation === 'white' ? 'White' : 'Black'} to move.
+                {phase === 'intro'
+                  ? 'Opponent is moving…'
+                  : `${orientation === 'white' ? 'White' : 'Black'} to move.`}
+              </div>
+            </div>
+          )}
+
+          {history.length > 1 && (
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Moves</h3>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {history.slice(1).map((h, i) => (
+                  <button
+                    key={`${i}-${h.san}`}
+                    className="btn secondary"
+                    style={{
+                      padding: '3px 8px',
+                      fontSize: 13,
+                      ...(viewIndex === i + 1
+                        ? {
+                            background: 'var(--accent)',
+                            color: 'var(--accent-ink)',
+                            borderColor: 'var(--accent)',
+                          }
+                        : {}),
+                    }}
+                    onClick={() => setViewIndex(i + 1)}
+                  >
+                    {h.san}
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -322,8 +554,7 @@ function sanOf(startFen: string, solution: string[], index: number): string {
     }
   }
   try {
-    const mv = chess.move(uciToMove(solution[index]));
-    return mv.san;
+    return chess.move(uciToMove(solution[index])).san;
   } catch {
     return solution[index] ?? '';
   }

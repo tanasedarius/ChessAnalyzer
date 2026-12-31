@@ -22,7 +22,7 @@ Labels mirror chess.com's UI exactly:
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import chess
 
@@ -79,20 +79,41 @@ BOOK_MAX_PLY = 16
 BOOK_CPL_MAX = 25
 
 # Brilliant / Great heuristics.
-# Brilliant: the move is (essentially) best AND it is a sound sacrifice — it
-# gives up material the opponent could capture, yet the position stays good for
-# the mover. We require the post-move eval to still favour the mover by at least
-# BRILLIANT_MIN_EVAL centipawns and the move to hang >= BRILLIANT_MIN_MATERIAL.
-BRILLIANT_MIN_MATERIAL = 2       # in pawns (a minor piece or more, roughly)
+# Brilliant: the move is the engine's top choice AND it is a SOUND SACRIFICE —
+# the mover deliberately gives up material and is still not winning it straight
+# back, yet the engine's eval stays in their favour.
+#
+# Detection walks the engine's own principal variation (which we already have,
+# so no extra searches): push the played move, follow the PV for a few plies,
+# and track the mover's material balance along the way.
+#   * dip  = the most material the mover is down at any point in that line.
+#   * net  = how much they are still down at the END of the walked line.
+# Requiring BOTH a real dip and a sustained net deficit is what separates a true
+# sacrifice from an ordinary trade or a sac-and-immediate-recapture.
+BRILLIANT_MIN_MATERIAL = 2.0     # pawns: the dip must be a minor piece or more
+BRILLIANT_MIN_SUSTAINED = 1.0    # pawns: still down this much at the end of PV
 BRILLIANT_MIN_EVAL = -50         # position still ~equal-or-better after the sac
 BRILLIANT_MAX_CPL = 10           # must be best (or nearly)
+BRILLIANT_PV_PLIES = 6           # how far down the PV to verify soundness
 
-# Great: the move is best/near-best AND it was the *only* good move — every
-# alternative is much worse. Approximated by the gap between best and 2nd-best.
-# We don't always have 2nd-best, so Great also fires when a best move converts a
-# losing/equal spot into a clearly better one (a found resource).
+# Great: the move is best/near-best AND it was the *only* good move at a moment
+# that actually mattered. Measured by the gap between the engine's best and
+# second-best line, from the mover's POV.
+#
+# Two guards keep this rare (chess.com awards "Great" sparingly):
+#   * the gap must be wide — a merely "clearly better" move is just Best;
+#   * the position must still be in the balance. Finding the one continuation
+#     while already completely winning is the obvious move, not a discovery, so
+#     we skip Great once the mover is up more than GREAT_MAX_EVAL_BEFORE, and
+#     likewise when the game is already lost (GREAT_MIN_EVAL_BEFORE);
+#   * the player must have had a real choice: a position with a single legal
+#     move (a forced recapture, a king with one flight square) is not a find,
+#     even though its "gap to the second-best move" is nominally infinite.
 GREAT_MAX_CPL = 15
-GREAT_ONLY_MOVE_GAP = 150        # best is this much better than alternatives
+GREAT_ONLY_MOVE_GAP = 250        # best is this much better than any alternative
+GREAT_MAX_EVAL_BEFORE = 300      # skip once the mover is already winning big
+GREAT_MIN_EVAL_BEFORE = -500     # skip when the position is already lost anyway
+GREAT_MIN_LEGAL_MOVES = 2        # a forced move is not a "find"
 
 # Miss: chess.com flags "Miss" when the player had a clearly winning/strong shot
 # (often a tactic) and chose something that throws most of it away. Approximated
@@ -100,6 +121,13 @@ GREAT_ONLY_MOVE_GAP = 150        # best is this much better than alternatives
 # move is at least a Mistake-sized drop.
 MISS_BEST_EVAL = 200
 MISS_MIN_CPL = 150
+
+# Accuracy blend: the harmonic-mean term is what makes a single disaster hurt,
+# but a literal harmonic mean is dominated by its smallest value — one move
+# scoring ~0 would drag a 30-move game to near zero regardless of the rest.
+# Flooring each term keeps the penalty severe but proportionate. 5% is about
+# where the per-move accuracy curve bottoms out for a total collapse.
+HARMONIC_ACCURACY_FLOOR = 5.0
 
 
 def win_prob_from_cp(cp: int) -> float:
@@ -124,16 +152,88 @@ def accuracy_from_win_prob_loss(win_before: float, win_after: float) -> float:
     return max(0.0, min(100.0, acc))
 
 
-def game_accuracy(move_accuracies: list[float]) -> float:
+def game_accuracy(
+    move_accuracies: list[float], win_percents: list[float] | None = None
+) -> float:
     """Combine per-move accuracies into one game accuracy for a player.
 
-    chess.com/Lichess blend a weighted mean with a "volatility" harmonic-style
-    term. We use the simple mean of per-move accuracies, which tracks the same
-    scale closely and is easy to reason about. Returns 0..100.
+    Mirrors Lichess's published approach (lila `AccuracyPercent.fromWinPercents`,
+    see https://github.com/lichess-org/lila — `modules/analyse/src/main/`):
+    average a *volatility-weighted mean* with a *harmonic mean* of the per-move
+    accuracies.
+
+      * The weighted mean weights each move by how sharp the position was around
+        it: the standard deviation of win% over a sliding window (clamped to
+        [0.5, 12]). Moves in volatile positions count for more, so a quiet
+        shuffling phase cannot pad the score.
+      * The harmonic mean punishes single catastrophic moves far harder than an
+        arithmetic mean does, which is why one blunder visibly dents accuracy.
+
+    `win_percents` is this player's win probability (0..100, their own POV) at
+    each of their positions; it supplies the volatility signal. Without it we
+    fall back to the plain arithmetic/harmonic blend.
+
+    Returns 0..100.
     """
     if not move_accuracies:
         return 0.0
-    return sum(move_accuracies) / len(move_accuracies)
+
+    harmonic = _harmonic_mean(move_accuracies)
+
+    n = len(move_accuracies)
+    if not win_percents or len(win_percents) != n or n < 2:
+        # No usable volatility signal: blend the plain mean with the harmonic.
+        plain = sum(move_accuracies) / n
+        return max(0.0, min(100.0, (plain + harmonic) / 2.0))
+
+    # Sliding-window volatility, following lila's window sizing.
+    window_size = max(2, min(8, n // 10))
+    first_window = win_percents[:window_size]
+    windows: list[list[float]] = [first_window] * (window_size - 1)
+    windows += [
+        win_percents[i : i + window_size]
+        for i in range(0, n - window_size + 1)
+    ]
+    # Guard: keep one weight per accuracy even for short games.
+    windows = windows[:n]
+    while len(windows) < n:
+        windows.append(first_window)
+
+    weights = [max(0.5, min(12.0, _pstdev(w))) for w in windows]
+
+    weight_total = sum(weights)
+    if weight_total <= 0:
+        weighted = sum(move_accuracies) / n
+    else:
+        weighted = (
+            sum(a * w for a, w in zip(move_accuracies, weights)) / weight_total
+        )
+
+    return max(0.0, min(100.0, (weighted + harmonic) / 2.0))
+
+
+def _harmonic_mean(values: list[float]) -> float:
+    """Harmonic mean with each term floored at HARMONIC_ACCURACY_FLOOR.
+
+    A literal harmonic mean is dominated by its smallest element, so a single
+    move scoring ~0% would collapse the whole game's accuracy regardless of how
+    well the rest was played. The floor keeps blunders painful but
+    proportionate.
+    """
+    if not values:
+        return 0.0
+    denom = sum(1.0 / max(HARMONIC_ACCURACY_FLOOR, v) for v in values)
+    return len(values) / denom if denom > 0 else 0.0
+
+
+def _pstdev(values: list[float]) -> float:
+    """Population standard deviation (0 for a single sample)."""
+    n = len(values)
+    if n < 2:
+        return 0.0
+    mean = sum(values) / n
+    variance = sum((v - mean) ** 2 for v in values) / n
+    return math.sqrt(variance)
 
 
 @dataclass
@@ -149,6 +249,9 @@ class MoveContext:
     ply: int                       # 1-based half-move index
     # Gap (cp) between best and the next-best alternative, if known (>=0), else None.
     second_best_gap: int | None = None
+    # The engine's principal variation from `board_before` (UCI). Used to verify
+    # sacrifices without launching extra searches.
+    pv_uci: list[str] = field(default_factory=list)
 
 
 def _mover_pov(cp_white: int, white_to_move: bool) -> int:
@@ -156,41 +259,81 @@ def _mover_pov(cp_white: int, white_to_move: bool) -> int:
     return cp_white if white_to_move else -cp_white
 
 
-def _hanging_material_pawns(ctx: MoveContext) -> float:
-    """Rough material the move offers up: does the moved piece land on a square
-    the opponent can immediately capture, and is there a net material give-up?
+# Material values in pawns, used only by the sacrifice heuristic.
+_PIECE_VALUES: dict[chess.PieceType, float] = {
+    chess.PAWN: 1.0,
+    chess.KNIGHT: 3.0,
+    chess.BISHOP: 3.0,
+    chess.ROOK: 5.0,
+    chess.QUEEN: 9.0,
+    chess.KING: 0.0,
+}
 
-    Returns the value (in pawns) of the largest capture the opponent has on the
-    moved piece's destination, 0 if it is defended/none. This is a heuristic
-    sacrifice detector, not a full tactics solver.
+
+def _material_balance(board: chess.Board, color: chess.Color) -> float:
+    """Material balance in pawns from `color`'s point of view."""
+    total = 0.0
+    for piece in board.piece_map().values():
+        value = _PIECE_VALUES.get(piece.piece_type, 0.0)
+        total += value if piece.color == color else -value
+    return total
+
+
+def _is_sound_sacrifice(ctx: MoveContext) -> bool:
+    """Decide whether the played move is a sound material sacrifice.
+
+    Walks the engine's own best line (the PV we already computed) from the
+    position after the move and checks that the mover:
+      1. actually goes down material at some point (the `dip`), and
+      2. is STILL down material once the line settles (the `net`) — so ordinary
+         trades and sac-then-recapture sequences do not qualify, and
+      3. is nonetheless doing fine on the engine's eval.
+
+    This is a documented approximation of chess.com's (closed) "Brilliant" rule,
+    not a reproduction of it.
     """
-    board = ctx.board_before.copy()
-    board.push(ctx.played_move)
-    dest = ctx.played_move.to_square
-    # After pushing, board.turn is the opponent. The opponent's attackers of the
-    # destination square are the pieces that can capture what we just moved.
-    opp = board.turn
-    attackers = board.attackers(opp, dest)
-    if not attackers:
-        return 0.0
-    piece = board.piece_at(dest)
-    if piece is None:
-        return 0.0
-    values = {
-        chess.PAWN: 1.0, chess.KNIGHT: 3.0, chess.BISHOP: 3.0,
-        chess.ROOK: 5.0, chess.QUEEN: 9.0, chess.KING: 0.0,
-    }
-    defenders = board.attackers(not opp, dest)
-    # If undefended and attacked, the whole piece is hanging; if defended, treat
-    # as a sacrifice only when attacker is cheaper (simplified SEE).
-    if not defenders:
-        return values.get(piece.piece_type, 0.0)
-    cheapest_attacker = min(
-        values.get(board.piece_at(sq).piece_type, 0.0) for sq in attackers
+    board = ctx.board_before
+    mover = board.turn
+
+    # The PV only describes the line that FOLLOWS the engine's top move, so we
+    # can only verify soundness when the played move IS that top move.
+    if not ctx.pv_uci:
+        return False
+    try:
+        if chess.Move.from_uci(ctx.pv_uci[0]) != ctx.played_move:
+            return False
+    except ValueError:
+        return False
+
+    material_start = _material_balance(board, mover)
+
+    walk = board.copy()
+    walk.push(ctx.played_move)
+
+    material_min = _material_balance(walk, mover)
+    material_end = material_min
+
+    # Follow the engine's continuation a few plies to see how the line settles.
+    for uci in ctx.pv_uci[1 : 1 + BRILLIANT_PV_PLIES]:
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError:
+            break
+        if move not in walk.legal_moves:
+            break
+        walk.push(move)
+        material_end = _material_balance(walk, mover)
+        material_min = min(material_min, material_end)
+
+    dip = material_start - material_min
+    net = material_start - material_end
+    eval_after_mover = _mover_pov(ctx.eval_after_white, mover == chess.WHITE)
+
+    return (
+        dip >= BRILLIANT_MIN_MATERIAL
+        and net >= BRILLIANT_MIN_SUSTAINED
+        and eval_after_mover >= BRILLIANT_MIN_EVAL
     )
-    if cheapest_attacker < values.get(piece.piece_type, 0.0):
-        return values.get(piece.piece_type, 0.0) - cheapest_attacker
-    return 0.0
 
 
 def classify_move(ctx: MoveContext) -> tuple[str, int]:
@@ -218,15 +361,22 @@ def classify_move(ctx: MoveContext) -> tuple[str, int]:
         return BOOK, cpl
 
     # --- Brilliant: best + sound sacrifice ----------------------------------
-    if cpl <= BRILLIANT_MAX_CPL:
-        sac = _hanging_material_pawns(ctx)
-        if sac >= BRILLIANT_MIN_MATERIAL and played_mover >= BRILLIANT_MIN_EVAL:
-            return BRILLIANT, cpl
+    if cpl <= BRILLIANT_MAX_CPL and _is_sound_sacrifice(ctx):
+        return BRILLIANT, cpl
 
     # --- Great: best/near-best AND the only move that holds -----------------
-    if cpl <= GREAT_MAX_CPL and ctx.second_best_gap is not None:
-        if ctx.second_best_gap >= GREAT_ONLY_MOVE_GAP:
-            return GREAT, cpl
+    eval_before_mover = _mover_pov(ctx.eval_before_white, white_to_move)
+    legal_count = ctx.board_before.legal_moves.count()
+    if (
+        cpl <= GREAT_MAX_CPL
+        and ctx.second_best_gap is not None
+        and ctx.second_best_gap >= GREAT_ONLY_MOVE_GAP
+        # There had to be a genuine choice to get right.
+        and legal_count >= GREAT_MIN_LEGAL_MOVES
+        # Only a "find" while the game is still in the balance.
+        and GREAT_MIN_EVAL_BEFORE <= eval_before_mover <= GREAT_MAX_EVAL_BEFORE
+    ):
+        return GREAT, cpl
 
     # --- Error ladder, harsher of cp-bucket and win-prob swing --------------
     label_by_cp = _label_by_cpl(cpl, is_best)

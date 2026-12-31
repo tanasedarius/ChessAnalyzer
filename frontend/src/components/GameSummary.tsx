@@ -1,5 +1,6 @@
-import type { GameDetail } from '../api/types';
-import { CLASS_ORDER, classStyle } from '../chess/classification';
+import type { Classification, GameDetail } from '../api/types';
+import { CLASS_ORDER } from '../chess/classification';
+import { ClassificationIcon } from './ClassificationIcon';
 
 // Per-player accuracy, classification counts, opening, and turning point.
 export function GameSummary({
@@ -50,10 +51,7 @@ export function GameSummary({
           const w = ws.counts[c] ?? 0;
           const b = bs.counts[c] ?? 0;
           if (w === 0 && b === 0) return null;
-          const style = classStyle(c);
-          return (
-            <Row key={c} label={c} color={style?.color ?? '#888'} w={w} b={b} />
-          );
+          return <Row key={c} label={c} w={w} b={b} />;
         })}
       </div>
 
@@ -73,27 +71,17 @@ export function GameSummary({
 
 function Row({
   label,
-  color,
   w,
   b,
 }: {
-  label: string;
-  color: string;
+  label: Exclude<Classification, ''>;
   w: number;
   b: number;
 }) {
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span
-          style={{
-            width: 10,
-            height: 10,
-            borderRadius: 2,
-            background: color,
-            display: 'inline-block',
-          }}
-        />
+        <ClassificationIcon classification={label} size={16} />
         {label}
       </div>
       <div style={{ textAlign: 'right' }}>{w}</div>
