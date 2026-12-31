@@ -1,42 +1,60 @@
-/* Light, high-contrast theme modelled on chess.com's analysis UI.
-   All colours live here as custom properties so the whole app re-themes from
-   one place. */
+/* Dark theme, tuned for contrast.
+   The original dark theme was dark-gray text on darker-gray panels and hard to
+   read. This keeps the chess.com-dark feel but pushes foreground contrast up:
+   near-white primary text, genuinely legible muted text, and panel surfaces
+   that step clearly away from the page background so sections separate.
+   Every colour lives here so the whole app re-themes from one place. */
 :root {
-  /* Surfaces */
-  --bg: #f1f0ed;
-  --panel: #ffffff;
-  --panel-2: #f6f5f2;
-  --panel-3: #e9e8e4;
-  --border: #d6d4cf;
-  --border-strong: #bdbab4;
+  /* Surfaces — each step is clearly lighter than the one below it. */
+  --bg: #1c1a19;
+  --panel: #2a2826;
+  --panel-2: #343230;
+  --panel-3: #403d3a;
+  --border: #4d4945;
+  --border-strong: #645f5a;
 
-  /* Text — dark on light, comfortably above WCAG AA on every surface. */
-  --text: #26241f;
-  --text-soft: #4d4a44;
-  --muted: #6e6a63;
+  /* Text — near-white primary; muted still comfortably readable (~7:1 on
+     --panel), not the near-invisible gray this replaces. */
+  --text: #f4f2ef;
+  --text-soft: #ddd8d2;
+  --muted: #a9a39b;
 
-  /* Brand / accents (chess.com's green) */
-  --accent: #6b9c41;
-  --accent-hover: #7cb03f;
-  --accent-ink: #ffffff;
+  /* Brand / accents (chess.com green), brightened for a dark background. */
+  --accent: #81b64c;
+  --accent-hover: #93c95c;
+  --accent-ink: #15240a;
 
   /* Status */
-  --danger: #b33330;
-  --danger-bg: #fdecea;
-  --danger-border: #e9b3b0;
-  --ok: #4e7a2a;
-  --ok-bg: #eef5e4;
+  --danger-bg: #3a1f1e;
+  --danger-border: #7d3330;
+  --danger-text: #ffb3b0;
+  --ok-bg: #22301a;
+  --ok-border: #4c6b2b;
+  --ok-text: #c3e88a;
+  --warn-bg: #352b13;
+  --warn-border: #6d5720;
+  --warn-text: #f3d68a;
 
-  --win: #6b9c41;
-  --loss: #b33330;
-  --draw: #8a8780;
+  --win: #81b64c;
+  --loss: #e4564f;
+  --draw: #9a948c;
 
-  /* Board */
+  /* Board — chess.com's familiar green/cream pairing. These mirror the values
+     react-chessboard receives from `chess/boardTheme.ts` (the library takes
+     them as props, not CSS), kept here so the palette lives in one place. */
   --board-light: #ebecd0;
   --board-dark: #779556;
 
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  --shadow-md: 0 2px 10px rgba(0, 0, 0, 0.1);
+  /* Eval graph (item 3): a neutral field with near-white / near-black fills so
+     the two sides read as clearly distinct tones. */
+  --graph-field: #55504b;
+  --graph-white: #f0ece2;
+  --graph-black: #121110;
+  --graph-line: #8f8a84;
+  --graph-equality: #b9b2aa;
+  --graph-halo: #1c1a19;
+
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
 * {
@@ -52,8 +70,12 @@ body {
 }
 
 a {
-  color: #41702a;
+  color: #a9d472;
   font-weight: 600;
+}
+
+a:hover {
+  color: #c2e391;
 }
 
 .app {
@@ -129,7 +151,6 @@ button {
   padding: 10px 16px;
   font-weight: 700;
   font-size: 14px;
-  box-shadow: var(--shadow);
 }
 
 .btn:hover:not(:disabled) {
@@ -137,31 +158,34 @@ button {
 }
 
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
-  box-shadow: none;
 }
 
 .btn.secondary {
-  background: var(--panel);
+  background: var(--panel-3);
   color: var(--text);
   border: 1px solid var(--border-strong);
 }
 
 .btn.secondary:hover:not(:disabled) {
-  background: var(--panel-2);
+  background: var(--border);
   border-color: var(--muted);
 }
 
 input,
 select {
   font-family: inherit;
-  background: var(--panel);
+  background: var(--panel-3);
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 9px 12px;
   font-size: 14px;
+}
+
+input::placeholder {
+  color: var(--muted);
 }
 
 input:focus,
@@ -182,7 +206,7 @@ select:focus {
 .error {
   background: var(--danger-bg);
   border: 1px solid var(--danger-border);
-  color: #8d2522;
+  color: var(--danger-text);
   padding: 10px 14px;
   border-radius: 6px;
   margin: 8px 0;
@@ -195,6 +219,7 @@ select:focus {
 
 code {
   background: var(--panel-3);
+  color: var(--text-soft);
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 0.92em;
@@ -247,7 +272,7 @@ code {
   border-radius: 4px;
   font-size: 11px;
   font-weight: 800;
-  color: #fff;
+  color: #15240a;
 }
 
 .result-win {
@@ -255,9 +280,11 @@ code {
 }
 .result-loss {
   background: var(--loss);
+  color: #2a0d0c;
 }
 .result-draw {
   background: var(--draw);
+  color: #1e1c1a;
 }
 
 /* ---------------- Analyzer ---------------- */
@@ -282,12 +309,12 @@ code {
   width: 22px;
   border-radius: 4px;
   overflow: hidden;
-  background: #45413c;
+  background: #171614;
   border: 1px solid var(--border-strong);
 }
 
 .eval-bar .white-part {
-  background: #fafafa;
+  background: #f4f2ef;
 }
 
 .eval-bar .eval-num {
@@ -329,6 +356,7 @@ code {
   border-radius: 4px;
   cursor: pointer;
   font-weight: 600;
+  color: var(--text);
 }
 
 .move-cell:hover {
@@ -378,7 +406,8 @@ code {
 
 .eval-graph {
   width: 100%;
-  height: 96px;
+  /* Height follows the viewBox aspect ratio so the chart is never squashed. */
+  height: auto;
   display: block;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -397,9 +426,9 @@ code {
 
 .variation-tag {
   display: inline-block;
-  background: #dce7f2;
-  color: #27496b;
-  border: 1px solid #b6cce0;
+  background: #2b4259;
+  color: #bcd9f2;
+  border: 1px solid #40617f;
   border-radius: 4px;
   padding: 2px 8px;
   font-size: 12px;
@@ -439,14 +468,20 @@ code {
 
 .feedback.correct {
   background: var(--ok-bg);
-  border: 1px solid #bcd79a;
-  color: #3c6120;
+  border: 1px solid var(--ok-border);
+  color: var(--ok-text);
 }
 
 .feedback.wrong {
   background: var(--danger-bg);
   border: 1px solid var(--danger-border);
-  color: #8d2522;
+  color: var(--danger-text);
+}
+
+.feedback.retry {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
 }
 
 .category-tabs {
@@ -457,7 +492,7 @@ code {
 }
 
 .category-tabs button {
-  background: var(--panel);
+  background: var(--panel-3);
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
@@ -467,7 +502,7 @@ code {
 }
 
 .category-tabs button:hover {
-  background: var(--panel-2);
+  background: var(--border);
 }
 
 .category-tabs button.active {
@@ -482,9 +517,9 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  background: #fff6da;
-  border: 1px solid #e8d08a;
-  color: #6b5312;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
   border-radius: 6px;
   padding: 8px 12px;
   font-size: 13px;
@@ -509,6 +544,7 @@ code {
 .field label {
   font-weight: 700;
   font-size: 14px;
+  color: var(--text);
 }
 
 .field .hint {
@@ -526,14 +562,14 @@ code {
 
 .test-result.ok {
   background: var(--ok-bg);
-  border: 1px solid #bcd79a;
-  color: #3c6120;
+  border: 1px solid var(--ok-border);
+  color: var(--ok-text);
 }
 
 .test-result.fail {
   background: var(--danger-bg);
   border: 1px solid var(--danger-border);
-  color: #8d2522;
+  color: var(--danger-text);
 }
 
 /* ---------------- Misc ---------------- */

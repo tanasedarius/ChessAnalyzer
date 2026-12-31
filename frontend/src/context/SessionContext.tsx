@@ -1,0 +1,95 @@
+// Session-scoped UI state that must survive tab switches.
+//
+// Games/Analyzer are plain <Route> elements, so navigating to Puzzles or
+// Settings unmounts them and loses their state. Holding that state in a
+// provider mounted ABOVE the router means switching tabs and coming back
+// restores what you were looking at.
+//
+// Scope is deliberately in-memory only: it survives navigation within the
+// running app, not a browser refresh (a refresh re-fetches from the backend,
+// which already caches games and analysis in SQLite).
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { ArchiveInfo, GameDetail, GameSummary } from '../api/types';
+
+/** What the Games page was showing. */
+export interface GamesBrowseState {
+  username: string;
+  archives: ArchiveInfo[];
+  selectedArchive: string;
+  games: GameSummary[];
+}
+
+/** Where the user was within a given game's analysis. */
+export interface AnalyzerViewState {
+  ply: number;
+  flipped: boolean;
+}
+
+const EMPTY_BROWSE: GamesBrowseState = {
+  username: '',
+  archives: [],
+  selectedArchive: '',
+  games: [],
+};
+
+interface SessionContextValue {
+  browse: GamesBrowseState;
+  patchBrowse: (patch: Partial<GamesBrowseState>) => void;
+
+  /** Last fetched GameDetail per game id, so reopening renders instantly. */
+  getGame: (id: string) => GameDetail | undefined;
+  putGame: (game: GameDetail) => void;
+
+  /** Board position/orientation per game id. */
+  getView: (id: string) => AnalyzerViewState | undefined;
+  putView: (id: string, view: AnalyzerViewState) => void;
+}
+
+const SessionContext = createContext<SessionContextValue | undefined>(undefined);
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [browse, setBrowse] = useState<GamesBrowseState>(EMPTY_BROWSE);
+
+  // Refs, not state: these are caches read during render by whichever page is
+  // mounted. Storing them in state would re-render every consumer on each
+  // analysis poll for no visual benefit.
+  const gamesRef = useRef<Map<string, GameDetail>>(new Map());
+  const viewRef = useRef<Map<string, AnalyzerViewState>>(new Map());
+
+  const patchBrowse = useCallback((patch: Partial<GamesBrowseState>) => {
+    setBrowse((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const getGame = useCallback((id: string) => gamesRef.current.get(id), []);
+  const putGame = useCallback((game: GameDetail) => {
+    gamesRef.current.set(game.id, game);
+  }, []);
+
+  const getView = useCallback((id: string) => viewRef.current.get(id), []);
+  const putView = useCallback((id: string, view: AnalyzerViewState) => {
+    viewRef.current.set(id, view);
+  }, []);
+
+  const value = useMemo(
+    () => ({ browse, patchBrowse, getGame, putGame, getView, putView }),
+    [browse, patchBrowse, getGame, putGame, getView, putView],
+  );
+
+  return (
+    <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+  );
+}
+
+export function useSession(): SessionContextValue {
+  const ctx = useContext(SessionContext);
+  if (!ctx) throw new Error('useSession must be used within SessionProvider');
+  return ctx;
+}

@@ -6,7 +6,13 @@ stay inside the free tier's token budget.
 """
 from __future__ import annotations
 
+import asyncio
+import logging
+import socket
+
 import httpx
+
+logger = logging.getLogger(__name__)
 
 # Default model. `gemini-2.0-flash` 404s on current free-tier keys, so we target
 # the rolling `-latest` alias instead. Override with the GEMINI_MODEL env var or
@@ -33,6 +39,52 @@ class GeminiError(Exception):
         super().__init__(message)
         self.message = message
         self.status = status
+
+
+def _redact(text: str, secret: str) -> str:
+    """Strip the API key out of anything we are about to log or return.
+
+    httpx error messages and URLs can embed the query string, which carries the
+    key, so every diagnostic string goes through this first.
+    """
+    if secret and secret in text:
+        return text.replace(secret, "***redacted***")
+    return text
+
+
+class _IPv4OnlyTransport(httpx.AsyncHTTPTransport):
+    """Transport that reaches the Gemini host over IPv4 only.
+
+    This machine resolves generativelanguage.googleapis.com to AAAA records
+    first. Connecting over IPv6 is unreliable here, and the previous attempt at
+    a fix (`local_address="0.0.0.0"`) did NOT help: binding the source socket to
+    the IPv4 any-address does not stop httpx from *resolving* the host to an
+    IPv6 address and trying it, so every IPv6 candidate had to fail before the
+    connection fell back to IPv4 — measured at ~8.8s versus ~3.3s here.
+
+    So we resolve the name ourselves with AF_INET and dial that address
+    directly. The original hostname is kept for SNI and the Host header, so TLS
+    certificate verification still validates against the real hostname (an IP
+    would not match the certificate).
+    """
+
+    async def handle_async_request(
+        self, request: httpx.Request
+    ) -> httpx.Response:
+        host = request.url.host
+        port = request.url.port or 443
+        loop = asyncio.get_running_loop()
+        infos = await loop.getaddrinfo(
+            host, port, family=socket.AF_INET, type=socket.SOCK_STREAM
+        )
+        if infos:
+            ipv4 = infos[0][4][0]
+            # Preserve SNI + Host so certificate verification stays on the name.
+            request.extensions = dict(request.extensions)
+            request.extensions["sni_hostname"] = host
+            request.url = request.url.copy_with(host=ipv4)
+            request.headers["Host"] = host
+        return await super().handle_async_request(request)
 
 
 def build_prompt(
@@ -82,12 +134,9 @@ async def explain(api_key: str, prompt: str, model: str | None = None) -> str:
         },
     }
 
-    # Requests to this host stall over IPv6 (the body uploads, then nothing comes
-    # back); IPv4 answers in a few seconds. Binding the transport to 0.0.0.0
-    # forces an AF_INET socket.
-    transport = httpx.AsyncHTTPTransport(local_address="0.0.0.0")
+    # Resolve to IPv4 explicitly (see _IPv4OnlyTransport for why).
     async with httpx.AsyncClient(
-        timeout=httpx.Timeout(30.0), transport=transport
+        timeout=httpx.Timeout(30.0), transport=_IPv4OnlyTransport()
     ) as client:
         try:
             resp = await client.post(
@@ -97,7 +146,25 @@ async def explain(api_key: str, prompt: str, model: str | None = None) -> str:
                 headers={"Content-Type": "application/json"},
             )
         except httpx.RequestError as exc:
-            raise GeminiError(f"Could not reach Gemini: {exc}", status=503) from exc
+            # Log the real cause (key redacted) so a future failure is
+            # diagnosable instead of an opaque 503, and surface it to the UI.
+            detail = _redact(f"{type(exc).__name__}: {exc}", api_key)
+            logger.error("Gemini request failed: %s", detail)
+            raise GeminiError(
+                f"Could not reach Gemini ({detail})", status=503
+            ) from exc
+        except Exception as exc:  # unexpected: still must not leak the key
+            detail = _redact(f"{type(exc).__name__}: {exc}", api_key)
+            logger.exception("Gemini request raised unexpectedly: %s", detail)
+            raise GeminiError(
+                f"Unexpected Gemini failure ({detail})", status=502
+            ) from exc
+
+    if resp.status_code >= 400:
+        body = _redact(resp.text[:300].replace("\n", " "), api_key)
+        logger.error(
+            "Gemini HTTP %s for model %s: %s", resp.status_code, model_name, body
+        )
 
     if resp.status_code == 429:
         raise GeminiError(
@@ -121,7 +188,12 @@ async def explain(api_key: str, prompt: str, model: str | None = None) -> str:
     if resp.status_code >= 400:
         raise GeminiError(f"Gemini error ({resp.status_code}).", status=502)
 
-    data = resp.json()
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        logger.error("Gemini returned a non-JSON body: %s", type(exc).__name__)
+        raise GeminiError("Gemini returned a malformed response.") from exc
+
     candidates = data.get("candidates") or []
     if not candidates:
         # Usually a safety block; surface the reason when the API gives one.

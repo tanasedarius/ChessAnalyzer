@@ -14,14 +14,13 @@ import { Spinner } from '../components/Spinner';
 
 // 'intro' = the puzzle's opening opponent move is animating in; the board is
 // visible but not yet playable.
-type Phase =
-  | 'loading'
-  | 'intro'
-  | 'playing'
-  | 'solved'
-  | 'failed'
-  | 'error'
-  | 'empty';
+// Note there is no 'failed' phase: a wrong move is rejected and the user stays
+// on the puzzle (chess.com behaviour). Failure is a RATING outcome, tracked by
+// `erred`, not a phase.
+type Phase = 'loading' | 'intro' | 'playing' | 'solved' | 'error' | 'empty';
+
+/** Styling bucket for the feedback line under the board. */
+type MessageKind = '' | 'retry' | 'correct';
 
 /** One position in the puzzle's move history. Entry 0 is the starting FEN. */
 interface PlyEntry {
@@ -60,6 +59,10 @@ export function PuzzlesPage() {
   const [solution, setSolution] = useState<string[]>([]); // full UCI solution
   const [solveIndex, setSolveIndex] = useState(0); // next solution ply to find
   const [message, setMessage] = useState<string>('');
+  const [messageKind, setMessageKind] = useState<MessageKind>('');
+  // True once the user has played any wrong move on THIS puzzle. The puzzle
+  // then counts as failed for rating even if they go on to find the line.
+  const [erred, setErred] = useState(false);
   const [ratingDelta, setRatingDelta] = useState<string>('');
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
@@ -71,6 +74,9 @@ export function PuzzlesPage() {
   const historyRef = useRef<PlyEntry[]>([]);
 
   const chessRef = useRef<Chess>(new Chess());
+  // The rating endpoint is called exactly once per puzzle, whichever way it
+  // resolves, so a wrong move followed by the correct line cannot double-count.
+  const resultSentRef = useRef(false);
   // Pending animation timers, so a fast solver or a puzzle switch can never
   // leave a stale reply to fire onto the next puzzle's board.
   const timersRef = useRef<number[]>([]);
@@ -148,6 +154,9 @@ export function PuzzlesPage() {
       setPhase('loading');
       setError(null);
       setMessage('');
+      setMessageKind('');
+      setErred(false);
+      resultSentRef.current = false;
       setRatingDelta('');
       applyHistory([], 0);
       try {
@@ -192,29 +201,11 @@ export function PuzzlesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categories]);
 
-  /** Finish the puzzle and expand history to the full solution for review. */
-  const finish = useCallback(
+  /** Send the rating outcome exactly once per puzzle. */
+  const recordResult = useCallback(
     async (solved: boolean) => {
-      if (!puzzle) return;
-      clearTimers();
-      setPhase(solved ? 'solved' : 'failed');
-
-      // Rebuild the whole line from the start so the user can scrub all of it.
-      const replay = new Chess(puzzle.fen);
-      const full: PlyEntry[] = [
-        { fen: puzzle.fen, san: '', from: '', to: '' },
-      ];
-      for (const uci of solution) {
-        try {
-          const mv = replay.move(uciToMove(uci));
-          full.push({ fen: replay.fen(), san: mv.san, from: mv.from, to: mv.to });
-        } catch {
-          break;
-        }
-      }
-      chessRef.current = replay;
-      applyHistory(full);
-
+      if (!puzzle || resultSentRef.current) return;
+      resultSentRef.current = true;
       try {
         const res = await api.puzzleResult(
           puzzle.id,
@@ -234,8 +225,33 @@ export function PuzzlesPage() {
       }
       setRecentIds((prev) => [...prev, puzzle.id].slice(-50));
     },
-    [puzzle, solution, loadRatings, clearTimers, applyHistory],
+    [puzzle, loadRatings],
   );
+
+  /** The full line is done: expand history so the whole thing can be reviewed. */
+  const completePuzzle = useCallback(() => {
+    if (!puzzle) return;
+    clearTimers();
+    setPhase('solved');
+
+    // Rebuild the whole line from the start so the user can scrub all of it.
+    const replay = new Chess(puzzle.fen);
+    const full: PlyEntry[] = [{ fen: puzzle.fen, san: '', from: '', to: '' }];
+    for (const uci of solution) {
+      try {
+        const mv = replay.move(uciToMove(uci));
+        full.push({ fen: replay.fen(), san: mv.san, from: mv.from, to: mv.to });
+      } catch {
+        break;
+      }
+    }
+    chessRef.current = replay;
+    applyHistory(full);
+
+    // Only a clean solve scores a win. If they already erred, the loss was
+    // recorded on that first wrong move and must not be overwritten.
+    void recordResult(!erred);
+  }, [puzzle, solution, clearTimers, applyHistory, recordResult, erred]);
 
   const onDrop = (from: string, to: string): boolean => {
     // Review-only guard: no input unless we are playing AND at the live position.
@@ -258,10 +274,14 @@ export function PuzzlesPage() {
     const ok =
       playedUci === expected || playedUci.slice(0, 4) === expected.slice(0, 4);
     if (!ok) {
-      setMessage(
-        `Not quite. The move was ${sanOf(puzzle.fen, solution, solveIndex)}.`,
-      );
-      void finish(false);
+      // Reject the move and let the user keep trying. The solution is NOT
+      // revealed. The first wrong move books the loss for rating purposes.
+      setMessage('Not quite — try again.');
+      setMessageKind('retry');
+      if (!erred) {
+        setErred(true);
+        void recordResult(false);
+      }
       return false;
     }
 
@@ -269,14 +289,20 @@ export function PuzzlesPage() {
     const nextIndex = solveIndex + 1;
 
     if (nextIndex >= solution.length) {
-      setMessage('Solved!');
-      void finish(true);
+      setMessage(
+        erred
+          ? 'Correct line completed — but this one was already counted as failed.'
+          : 'Solved!',
+      );
+      setMessageKind('correct');
+      completePuzzle();
       return true;
     }
 
     // Animate the opponent's reply on a later tick.
     setSolveIndex(nextIndex);
     setMessage('Correct — keep going.');
+    setMessageKind('correct');
     later(() => {
       pushMove(solution[nextIndex]);
       setSolveIndex(nextIndex + 1);
@@ -445,14 +471,14 @@ export function PuzzlesPage() {
 
           {message && (
             <div
-              className={`feedback ${phase === 'failed' ? 'wrong' : 'correct'}`}
+              className={`feedback ${messageKind || 'correct'}`}
               style={{ marginTop: 10 }}
             >
               {message} {ratingDelta && <span>· {ratingDelta}</span>}
             </div>
           )}
 
-          {(phase === 'solved' || phase === 'failed') && (
+          {phase === 'solved' && (
             <div style={{ marginTop: 10 }}>
               <button className="btn" onClick={next}>
                 Next puzzle →
@@ -541,21 +567,4 @@ export function PuzzlesPage() {
       </div>
     </div>
   );
-}
-
-// Human-readable SAN of the expected solution move, for the failure message.
-function sanOf(startFen: string, solution: string[], index: number): string {
-  const chess = new Chess(startFen);
-  for (let i = 0; i < index; i++) {
-    try {
-      chess.move(uciToMove(solution[i]));
-    } catch {
-      return solution[index] ?? '';
-    }
-  }
-  try {
-    return chess.move(uciToMove(solution[index])).san;
-  } catch {
-    return solution[index] ?? '';
-  }
 }

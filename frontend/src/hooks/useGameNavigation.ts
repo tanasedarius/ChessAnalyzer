@@ -3,8 +3,13 @@ import { useCallback, useEffect, useState } from 'react';
 // Tracks the current ply (0 = starting position, N = after Nth half-move) and
 // wires Left/Right/Up/Down keyboard navigation. Disabled while `locked` (e.g.
 // when a text input is focused or explore mode owns the board).
-export function useGameNavigation(totalPlies: number, locked: boolean) {
-  const [ply, setPly] = useState(0);
+// `initialPly` lets a caller restore a remembered position on mount.
+export function useGameNavigation(
+  totalPlies: number,
+  locked: boolean,
+  initialPly = 0,
+) {
+  const [ply, setPly] = useState(initialPly);
 
   const clamp = useCallback(
     (p: number) => Math.max(0, Math.min(totalPlies, p)),

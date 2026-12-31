@@ -2,8 +2,10 @@
 //
 // Labels are chess.com's exact wording. Colours echo chess.com's associations
 // (teal Brilliant, blue Great, green Best/Excellent, grey Good, brown Book,
-// yellow/orange/red error ladder). The glyph for each label is drawn by
-// `components/ClassificationIcon.tsx` as original SVG — no chess.com assets.
+// yellow/orange/red error ladder) but are brightened for the dark theme so the
+// badges and graph dots stay vivid and legible against dark panels. `text` is
+// the glyph colour, chosen dark on the bright yellows/greens and light
+// elsewhere to keep the glyph readable inside the badge.
 import type { Classification } from '../api/types';
 
 export interface ClassStyle {
@@ -13,16 +15,16 @@ export interface ClassStyle {
 }
 
 export const CLASS_STYLES: Record<Exclude<Classification, ''>, ClassStyle> = {
-  Brilliant: { label: 'Brilliant', color: '#1baca6', text: '#ffffff' },
-  Great: { label: 'Great', color: '#5c8bb0', text: '#ffffff' },
-  Best: { label: 'Best', color: '#81b64c', text: '#ffffff' },
-  Excellent: { label: 'Excellent', color: '#95bb4a', text: '#ffffff' },
-  Good: { label: 'Good', color: '#96af8b', text: '#ffffff' },
-  Book: { label: 'Book', color: '#a88865', text: '#ffffff' },
-  Inaccuracy: { label: 'Inaccuracy', color: '#f7c631', text: '#4a3a06' },
-  Mistake: { label: 'Mistake', color: '#e58f2a', text: '#ffffff' },
-  Miss: { label: 'Miss', color: '#ee6b55', text: '#ffffff' },
-  Blunder: { label: 'Blunder', color: '#ca3431', text: '#ffffff' },
+  Brilliant: { label: 'Brilliant', color: '#26c6bd', text: '#06302d' },
+  Great: { label: 'Great', color: '#6aa9e0', text: '#07243b' },
+  Best: { label: 'Best', color: '#95bb4a', text: '#16240a' },
+  Excellent: { label: 'Excellent', color: '#a8cc5c', text: '#1a2a0b' },
+  Good: { label: 'Good', color: '#b4bda6', text: '#22271b' },
+  Book: { label: 'Book', color: '#c7a87d', text: '#2e2213' },
+  Inaccuracy: { label: 'Inaccuracy', color: '#ffd53d', text: '#3d2f04' },
+  Mistake: { label: 'Mistake', color: '#ff9d3d', text: '#3d2104' },
+  Miss: { label: 'Miss', color: '#ff7f63', text: '#3d1105' },
+  Blunder: { label: 'Blunder', color: '#fa5350', text: '#3d0b0a' },
 };
 
 export function classStyle(c: Classification): ClassStyle | null {

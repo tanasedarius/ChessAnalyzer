@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
-import type { ArchiveInfo, GameSummary } from '../api/types';
+import type { GameSummary } from '../api/types';
 import { useSettings } from '../context/SettingsContext';
+import { useSession } from '../context/SessionContext';
 import { Spinner } from '../components/Spinner';
 
 function resultClass(r: GameSummary['user_result']): string {
@@ -25,18 +26,24 @@ function formatDate(epoch: number): string {
 export function GamesPage() {
   const navigate = useNavigate();
   const { settings } = useSettings();
+  // Browse state is session-scoped: leaving for Puzzles/Settings and coming
+  // back restores the same username, month and imported list.
+  const { browse, patchBrowse } = useSession();
+  const { username, archives, selectedArchive, games } = browse;
 
-  const [username, setUsername] = useState('');
-  const [archives, setArchives] = useState<ArchiveInfo[]>([]);
-  const [selectedArchive, setSelectedArchive] = useState<string>('');
-  const [games, setGames] = useState<GameSummary[]>([]);
+  // Transient per-visit state stays local.
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const setUsername = useCallback(
+    (value: string) => patchBrowse({ username: value }),
+    [patchBrowse],
+  );
 
   // Prefill the username from saved settings once loaded.
   useEffect(() => {
     if (settings?.default_username && !username) {
-      setUsername(settings.default_username);
+      patchBrowse({ username: settings.default_username });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings?.default_username]);
@@ -47,24 +54,23 @@ export function GamesPage() {
       setError(null);
       try {
         const resp = await api.importGames(user, year, month);
-        setGames(resp.games);
-        setSelectedArchive(resp.archive);
+        patchBrowse({ games: resp.games, selectedArchive: resp.archive });
         // Make sure the archive list is populated for paging.
         if (archives.length === 0) {
           try {
-            setArchives(await api.archives(user));
+            patchBrowse({ archives: await api.archives(user) });
           } catch {
             // Non-fatal: paging just won't be available.
           }
         }
       } catch (err) {
         setError(err instanceof ApiError ? err.message : String(err));
-        setGames([]);
+        patchBrowse({ games: [] });
       } finally {
         setLoading(false);
       }
     },
-    [archives.length],
+    [archives.length, patchBrowse],
   );
 
   const onImport = async () => {
@@ -73,7 +79,7 @@ export function GamesPage() {
       setError('Enter a chess.com username.');
       return;
     }
-    setArchives([]);
+    patchBrowse({ archives: [] });
     await loadMonth(user);
   };
 
