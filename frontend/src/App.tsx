@@ -4,6 +4,7 @@ import { AnalyzerPage } from './pages/AnalyzerPage';
 import { PuzzlesPage } from './pages/PuzzlesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { InfoPage } from './pages/InfoPage';
+import { ShortcutHelp } from './components/ShortcutHelp';
 import { useSession } from './context/SessionContext';
 
 export function App() {
@@ -39,6 +40,7 @@ export function App() {
           <NavLink to="/info" className={({ isActive }) => (isActive ? 'active' : '')}>
             Info
           </NavLink>
+          <ShortcutHelp />
         </nav>
       </header>
       <main className="content">

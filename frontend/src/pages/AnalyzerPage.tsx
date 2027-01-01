@@ -204,6 +204,48 @@ export function AnalyzerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings?.auto_analyze, game]);
 
+  /** Start or pause auto-play. Shared by the ▶▶ button and the Space key, so
+   * both behave identically. */
+  const toggleAutoPlay = useCallback(() => {
+    if (autoPlay.playing) {
+      autoPlay.stop();
+      return;
+    }
+    if (explore.exploring) explore.exit();
+    if (mate.playback) mate.exit();
+    autoPlay.start();
+  }, [autoPlay, explore, mate]);
+
+  // The key handler below is registered once, so it reads the latest action
+  // from a ref instead of closing over a stale render.
+  const toggleAutoPlayRef = useRef(toggleAutoPlay);
+  toggleAutoPlayRef.current = toggleAutoPlay;
+
+  // Board shortcuts that belong to this page: F flips, Space toggles auto-play.
+  // Move navigation (arrows) lives in useGameNavigation. Ignored while typing,
+  // and Space is prevented so it cannot scroll the page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName ?? '';
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        setFlipped((f) => !f);
+      } else if (e.key === ' ') {
+        // The browser uses Space to activate a focused control; hijacking it
+        // would break keyboard use of the toolbar.
+        if (['BUTTON', 'A'].includes(tag) || el?.getAttribute('role') === 'button') {
+          return;
+        }
+        e.preventDefault();
+        toggleAutoPlayRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // Map ply -> analysed move (if available).
   const movesByPly = useMemo(() => {
     const m = new Map<number, MoveDTO>();
@@ -512,15 +554,7 @@ export function AnalyzerPage() {
             }}
             nav={nav}
             autoPlaying={autoPlay.playing}
-            onToggleAutoPlay={() => {
-              if (autoPlay.playing) {
-                autoPlay.stop();
-                return;
-              }
-              if (explore.exploring) explore.exit();
-              if (mate.playback) mate.exit();
-              autoPlay.start();
-            }}
+            onToggleAutoPlay={toggleAutoPlay}
             onFlip={() => setFlipped((f) => !f)}
             analysisPanelOpen={showAnalysisPanel}
             onToggleAnalysisPanel={() => setShowAnalysisPanel((v) => !v)}

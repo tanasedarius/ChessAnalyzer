@@ -23,6 +23,9 @@ export function AnalysisProgressCard({
         <div className="progress-bar">
           <div className="fill" style={{ width: `${progress * 100}%` }} />
         </div>
+        <span className="hint" style={{ display: 'block', marginTop: 8 }}>
+          You can keep stepping through the game while this runs.
+        </span>
       </div>
     );
   }

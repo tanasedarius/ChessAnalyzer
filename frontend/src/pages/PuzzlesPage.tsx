@@ -740,6 +740,11 @@ export function PuzzlesPage() {
         </div>
 
         <div className="side-panel">
+          {!puzzle && phase === 'loading' && (
+            <div className="card">
+              <Spinner label="Loading puzzle…" />
+            </div>
+          )}
           {puzzle && (
             <div className="card">
               <div>

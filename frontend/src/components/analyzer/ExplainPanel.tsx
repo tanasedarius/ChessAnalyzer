@@ -44,10 +44,24 @@ export function ExplainPanel({
         </button>
       </div>
       {error && <div className="error">{error}</div>}
+      {loading && !text && (
+        <div className="muted" style={{ marginTop: 10 }}>
+          <Spinner label="Asking the model…" />
+        </div>
+      )}
       {text && (
         <div className="explain-box" style={{ marginTop: 10 }}>
           {text}
         </div>
+      )}
+      {!loading && !text && !error && (
+        <p className="hint" style={{ marginBottom: 0, marginTop: 10 }}>
+          {!available
+            ? 'Add a Gemini API key in Settings to enable explanations.'
+            : hasMove
+              ? 'Ask for a plain-language explanation of this move.'
+              : 'Step to a move to explain it.'}
+        </p>
       )}
     </div>
   );

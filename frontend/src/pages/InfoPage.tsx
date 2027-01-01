@@ -53,14 +53,16 @@ export function InfoPage() {
       <Section title="Game import (chess.com)">
         <p>
           On <Link to="/">Games</Link>, enter a chess.com username and import a
-          month. The app uses chess.com's public, read-only API — no password,
-          no account linking. The month dropdown pages back through your
-          archives.
+          month — or use <strong>Import recent</strong> for the last three
+          months in one go, fetched one month at a time. The app uses
+          chess.com's public, read-only API — no password, no account linking.
+          The month dropdown pages back through your archives.
         </p>
         <p>
           Imported games are cached locally, so reopening one is instant and
           works offline. The list shows result, opponent, colour, opening, time
-          control, date, and your accuracy once a game has been analysed.
+          control, date, and your accuracy once a game has been analysed, and
+          filters narrow it by result, time class or whether it is analysed yet.
         </p>
       </Section>
 
@@ -99,7 +101,8 @@ export function InfoPage() {
           </li>
           <li>
             <strong>Keyboard</strong> — ←/→ step through moves, ↑/↓ jump to the
-            start or end.
+            start or end, F flips the board, Space starts or pauses auto-play.
+            Press <kbd>?</kbd> anywhere for the full list.
           </li>
         </ul>
       </Section>
