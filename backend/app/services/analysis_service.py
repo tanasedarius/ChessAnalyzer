@@ -37,14 +37,60 @@ ONLY_MOVE_GAP = 10_000
 GAP_PROBE_DEPTH = 8
 
 
-async def start_analysis(game_id: str, stockfish_path: str, depth: int) -> bool:
-    """Launch background analysis if not already running. Returns True if started."""
+async def start_analysis(
+    game_id: str, stockfish_path: str, depth: int, *, force: bool = False
+) -> bool:
+    """Launch background analysis. Returns True if a run was started.
+
+    `force` powers the "Re-analyze" action: it discards the cached analysis and
+    starts over regardless of the current status. That is also the recovery path
+    for a game whose status is stuck at "running" — an older build could leave
+    such a row behind if the process died mid-run, and without this the UI would
+    sit on a progress bar forever with no way out.
+
+    The in-progress guard is still honoured for a run started in THIS process,
+    so a double click cannot spawn two concurrent analyses of the same game. A
+    stale flag from a previous process cannot exist, because the set is
+    in-memory.
+    """
     async with _in_progress_lock:
         if game_id in _in_progress:
             return False
         _in_progress.add(game_id)
+
+    if force:
+        # Wipe the cached result before the new run so the UI immediately shows
+        # a fresh 0% rather than the previous game's numbers.
+        _clear_cached_analysis(game_id)
+
     asyncio.create_task(_run(game_id, stockfish_path, depth))
     return True
+
+
+def _clear_cached_analysis(game_id: str) -> None:
+    """Drop a game's stored analysis: per-move rows plus the summary row."""
+    session = AppSession()
+    try:
+        session.query(MoveAnalysis).filter(
+            MoveAnalysis.game_id == game_id
+        ).delete(synchronize_session=False)
+        meta = session.get(GameAnalysisMeta, game_id)
+        if meta is not None:
+            meta.status = "none"
+            meta.progress = 0.0
+            meta.error = ""
+            meta.white_accuracy = 0.0
+            meta.black_accuracy = 0.0
+            meta.white_acpl = 0.0
+            meta.black_acpl = 0.0
+            meta.white_counts = "{}"
+            meta.black_counts = "{}"
+            meta.white_phases = "{}"
+            meta.black_phases = "{}"
+            meta.turning_point = "null"
+        session.commit()
+    finally:
+        session.close()
 
 
 def reset_stale_analyses() -> int:
@@ -142,6 +188,7 @@ async def _run(game_id: str, stockfish_path: str, depth: int) -> None:
         total_nodes = len(nodes)
         node_evals: list[EvalResult] = []
         gaps: list[int] = []
+        seconds: list[tuple[str, str]] = []
         try:
             for i, node_board in enumerate(nodes):
                 node_evals.append(await pool.analyse(node_board, depth, 1))
@@ -151,6 +198,11 @@ async def _run(game_id: str, stockfish_path: str, depth: int) -> None:
                     probe = await pool.analyse(node_board, probe_depth, 2)
                     gaps.append(
                         _second_best_gap(probe, node_board.turn == chess.WHITE)
+                    )
+                    # Same probe supplies the second-best MOVE for the optional
+                    # arrow, so no extra search is needed for it.
+                    seconds.append(
+                        (probe.second_best_move_uci, probe.second_best_move_san)
                     )
                 if (i + 1) % 2 == 0 or i + 1 == total_nodes:
                     _set_meta(session, game_id, progress=(i + 1) / total_nodes)
@@ -168,6 +220,7 @@ async def _run(game_id: str, stockfish_path: str, depth: int) -> None:
                 after=node_evals[i + 1],
                 fen_after=nodes[i + 1].fen(),
                 second_best_gap=gaps[i],
+                second_best=seconds[i],
             )
             for i, move in enumerate(moves)
         ]
@@ -265,21 +318,29 @@ async def classify_single_move(
     board_before: chess.Board,
     move: chess.Move,
     depth: int,
-) -> tuple[str, int, EvalResult, EvalResult]:
+) -> tuple[str, int, EvalResult, EvalResult, tuple[str, str]]:
     """Classify one ad-hoc move with the SAME rules as full-game analysis.
 
     Used by explore mode, where the user plays a move off the mainline and we
     want a move-type badge for it. Runs at the caller's (lighter) depth to stay
     interactive, with the usual shallow multipv probe for the "only move" gap.
 
-    Returns (label, cpl, eval_before, eval_after) so the caller can reuse the
-    post-move evaluation for the eval bar without searching it twice.
+    Returns (label, cpl, eval_before, eval_after, second_best) so the caller can
+    reuse the post-move evaluation for the eval bar without searching it twice,
+    and draw the second-best arrow without another probe.
+
+    `second_best` is the runner-up move in the position AFTER the move, matching
+    `after.best_move_uci` — both arrows then describe the position the caller is
+    showing on the board.
     """
     before = await pool.analyse(board_before, depth, 1)
 
     after_board = board_before.copy()
     after_board.push(move)
-    after = await pool.analyse(after_board, depth, 1)
+    # multipv=2 so the runner-up move comes out of the search the eval bar
+    # already needs, rather than a second one.
+    after = await pool.analyse(after_board, depth, 2)
+    second_best = (after.second_best_move_uci, after.second_best_move_san)
 
     # Same cheap gap probe the full-game path uses, so "Great" can still fire.
     probe = await pool.analyse(
@@ -302,7 +363,7 @@ async def classify_single_move(
         pv_uci=list(before.pv_uci),
     )
     label, cpl = clf.classify_move(ctx)
-    return label, cpl, before, after
+    return label, cpl, before, after, second_best
 
 
 def _build_move_row(
@@ -314,6 +375,7 @@ def _build_move_row(
     after: EvalResult,
     fen_after: str,
     second_best_gap: int | None = None,
+    second_best: tuple[str, str] = ("", ""),
 ) -> MoveAnalysis:
     """Classify one move from already-computed node evals (no new searches)."""
     white_to_move = board_before.turn == chess.WHITE
@@ -355,6 +417,8 @@ def _build_move_row(
         best_move_uci=before.best_move_uci,
         best_move_san=before.best_move_san,
         pv=" ".join(before.pv_uci[:12]),
+        second_best_uci=second_best[0],
+        second_best_san=second_best[1],
         classification=label,
     )
 

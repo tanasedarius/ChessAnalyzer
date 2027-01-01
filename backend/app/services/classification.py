@@ -75,7 +75,17 @@ BLUNDER_WP_SWING = 0.22
 
 # "Book" moves: if we are still within the opening (<= this many plies) and the
 # move is reasonable (small loss), label it Book instead of Best/Excellent.
-BOOK_MAX_PLY = 16
+#
+# Kept deliberately SHORT — 6 plies, i.e. the first three moves each. A longer
+# window swallows the whole early game: at 16 plies every accurate move up to
+# move 8 read as "Book", which hid whether those moves were actually best,
+# inaccurate or outright errors. Three moves covers the genuinely rote part of
+# most openings while letting real decisions be judged on their merits.
+#
+# NOTE: this is NOT the opening-PHASE boundary. See OPENING_MAX_PLY, which is
+# separate on purpose so shortening the label does not shrink the phase used by
+# per-phase strength.
+BOOK_MAX_PLY = 6
 BOOK_CPL_MAX = 25
 
 # Brilliant / Great heuristics.
@@ -138,9 +148,13 @@ PHASE_ENDGAME = "endgame"
 
 PHASES = [PHASE_OPENING, PHASE_MIDDLEGAME, PHASE_ENDGAME]
 
-# A move is "opening" while still inside the book window. Shares the same cut as
-# the Book label so the two notions of "still in the opening" agree.
-OPENING_MAX_PLY = BOOK_MAX_PLY
+# Where the opening PHASE ends, for per-phase accuracy and strength.
+#
+# Independent of BOOK_MAX_PLY on purpose. The Book *label* answers "was this
+# still rote theory?" and wants a short window; the opening *phase* answers
+# "which part of the game was this?" and wants a realistic span of development.
+# Tying them together meant shortening one silently shrank the other.
+OPENING_MAX_PLY = 16
 
 # Non-pawn material per side, in the usual 9/5/3/3 points, at or below which the
 # position counts as an endgame. 13 is one queen plus a minor, or two rooks plus

@@ -45,6 +45,10 @@ class EvalResult:
     # for multipv >= 2. None when only one line was requested, or when the
     # position has a single legal move (there is no alternative).
     second_best_cp: int | None = None
+    # First move of that second-best line, so callers can draw it as an arrow.
+    # Empty whenever second_best_cp is None.
+    second_best_move_uci: str = ""
+    second_best_move_san: str = ""
     # Forced-mate distance in MOVES, from the SIDE TO MOVE's point of view:
     # positive = the side to move mates in N, negative = it gets mated in N.
     # None when the position is not a forced mate. This is the side-to-move
@@ -175,6 +179,8 @@ class EnginePool:
         """One analysis on an already-acquired handle."""
         limit = chess.engine.Limit(depth=depth)
         second_cp: int | None = None
+        second_uci = ""
+        second_san = ""
 
         if multipv > 1:
             # python-chess returns a LIST of info dicts when multipv is set,
@@ -184,6 +190,10 @@ class EnginePool:
             primary = infos[0]
             if len(infos) > 1:
                 second_cp = score_to_cp_white(infos[1]["score"])
+                second_pv = infos[1].get("pv", []) or []
+                if second_pv:
+                    second_uci = second_pv[0].uci()
+                    second_san = board.san(second_pv[0])
         else:
             primary = handle.engine.analyse(board, limit)
 
@@ -197,6 +207,8 @@ class EnginePool:
             best_move_san=best_san,
             pv_uci=[m.uci() for m in pv_moves],
             second_best_cp=second_cp,
+            second_best_move_uci=second_uci,
+            second_best_move_san=second_san,
             mate_in=score_to_mate_in(score),
         )
 

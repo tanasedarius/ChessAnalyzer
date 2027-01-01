@@ -60,6 +60,9 @@ export interface MoveDTO {
   cpl: number;
   best_move_uci: string;
   best_move_san: string;
+  /** Engine's runner-up move; "" when only one legal move / not stored. */
+  second_best_uci: string;
+  second_best_san: string;
   pv: string[];
   classification: Classification;
 }
@@ -127,6 +130,9 @@ export interface ExploreResponse {
   eval_cp: number;
   best_move_uci: string;
   best_move_san: string;
+  /** Engine's runner-up move; "" when the position has one legal move. */
+  second_best_uci: string;
+  second_best_san: string;
   pv: string[];
   // Present only when the request supplied fen_before + move_uci.
   classification: Classification;

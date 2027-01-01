@@ -77,10 +77,14 @@ export const api = {
 
   // Analysis
   getGame: (id: string) => request<GameDetail>(`/api/games/${encodeURIComponent(id)}`),
-  analyze: (id: string) =>
-    request<AnalysisStatus>(`/api/games/${encodeURIComponent(id)}/analyze`, {
-      method: 'POST',
-    }),
+  /** `force` discards the cached analysis and restarts from scratch. */
+  analyze: (id: string, opts?: { force?: boolean }) =>
+    request<AnalysisStatus>(
+      `/api/games/${encodeURIComponent(id)}/analyze${
+        opts?.force ? '?force=true' : ''
+      }`,
+      { method: 'POST' },
+    ),
   status: (id: string) =>
     request<AnalysisStatus>(`/api/games/${encodeURIComponent(id)}/status`),
   // `fenBefore` + `moveUci` additionally ask the backend to classify the move

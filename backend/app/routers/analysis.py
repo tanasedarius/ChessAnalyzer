@@ -50,6 +50,8 @@ def _move_dto(m: MoveAnalysis) -> MoveDTO:
         best_move_uci=m.best_move_uci,
         best_move_san=m.best_move_san,
         pv=m.pv.split() if m.pv else [],
+        second_best_uci=m.second_best_uci,
+        second_best_san=m.second_best_san,
         classification=m.classification,
     )
 
@@ -125,8 +127,16 @@ def get_game(game_id: str, session: Session = Depends(get_app_session)) -> GameD
 
 @router.post("/games/{game_id}/analyze", response_model=AnalysisStatus)
 async def analyze_game(
-    game_id: str, session: Session = Depends(get_app_session)
+    game_id: str,
+    force: bool = False,
+    session: Session = Depends(get_app_session),
 ) -> AnalysisStatus:
+    """Start a full-game analysis.
+
+    `force=true` is the "Re-analyze" action: it throws away the cached result
+    and starts over whatever the current status is, which is also how a game
+    left stuck at "running" by an interrupted older run gets recovered.
+    """
     game = session.get(Game, game_id)
     if game is None:
         raise HTTPException(status_code=404, detail="Game not found.")
@@ -134,15 +144,25 @@ async def analyze_game(
     path = cfg.resolve_stockfish_path(session)
     depth = cfg.resolve_analysis_depth(session)
 
-    started = await start_analysis(game_id, path, depth)
+    started = await start_analysis(game_id, path, depth, force=force)
+    # The force path rewrites the row, so re-read it rather than trusting the
+    # copy this session loaded earlier.
+    session.expire_all()
     meta = session.get(GameAnalysisMeta, game_id)
-    status = meta.status if meta else ("running" if started else "none")
+    if started:
+        # The background task may not have flipped the row to "running" yet;
+        # report it now so the UI shows progress instead of the stale state.
+        status = "running"
+        progress = 0.0 if force else (meta.progress if meta else 0.0)
+    else:
+        status = meta.status if meta else "none"
+        progress = meta.progress if meta else 0.0
     return AnalysisStatus(
         game_id=game_id,
         status=status,
-        progress=meta.progress if meta else 0.0,
+        progress=progress,
         depth=depth,
-        error=meta.error if meta else "",
+        error="" if force else (meta.error if meta else ""),
     )
 
 
@@ -211,7 +231,7 @@ async def explore(
                 status_code=400, detail="Move is not legal in that position."
             )
         try:
-            label, cpl, _before, after = await classify_single_move(
+            label, cpl, _before, after, second_best = await classify_single_move(
                 pool, board_before, move, depth
             )
         except Exception as exc:
@@ -226,12 +246,15 @@ async def explore(
             pv=after.pv_uci[:8],
             classification=label,
             cpl=cpl,
+            second_best_uci=second_best[0],
+            second_best_san=second_best[1],
             mate_in=after.mate_in,
         )
 
     # Plain position evaluation (no move context supplied).
     try:
-        result = await pool.analyse(board, depth)
+        # multipv=2 so this path can also feed the second-best arrow.
+        result = await pool.analyse(board, depth, 2)
     except Exception as exc:
         raise HTTPException(
             status_code=503, detail=f"Engine unavailable: {exc}"
@@ -242,6 +265,8 @@ async def explore(
         best_move_uci=result.best_move_uci,
         best_move_san=result.best_move_san,
         pv=result.pv_uci[:8],
+        second_best_uci=result.second_best_move_uci,
+        second_best_san=result.second_best_move_san,
         mate_in=result.mate_in,
     )
 

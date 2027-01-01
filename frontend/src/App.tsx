@@ -1,4 +1,4 @@
-import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { GamesPage } from './pages/GamesPage';
 import { AnalyzerPage } from './pages/AnalyzerPage';
 import { PuzzlesPage } from './pages/PuzzlesPage';
@@ -20,7 +20,12 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">♞ Chess Analyzer</div>
+        {/* Home: back to the games list. Deliberately does NOT clear the
+            session cache, so the imported list, username and any in-progress
+            analysis are all still there. */}
+        <Link to="/" className="brand" aria-label="Chess Analyzer — go to games">
+          ♞ Chess Analyzer
+        </Link>
         <nav className="nav">
           <NavLink to={gamesTarget} className={gamesActive ? 'active' : ''}>
             Games

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef } from 'react';
 import type { MoveDTO } from '../api/types';
 import { classStyle } from '../chess/classification';
-import { ClassificationIcon } from './ClassificationIcon';
+import { ClassificationIcon, ICON_SIZE } from './ClassificationIcon';
 
 // Two-column (white/black) SAN move list with per-move classification badges.
 // currentPly is the ply currently shown on the board (0 = start position).
@@ -65,7 +65,7 @@ export function MoveList({
         {style && (
           <ClassificationIcon
             classification={m.classification}
-            size={16}
+            size={ICON_SIZE.list}
             title={style.label}
           />
         )}

@@ -64,6 +64,9 @@ class MoveDTO(BaseModel):
     best_move_uci: str
     best_move_san: str
     pv: list[str]
+    # Empty for moves analysed before the second-best arrow existed.
+    second_best_uci: str = ""
+    second_best_san: str = ""
     classification: str
 
 
@@ -147,6 +150,10 @@ class ExploreResponse(BaseModel):
     # Populated only when fen_before + move_uci were supplied.
     classification: str = ""
     cpl: int = 0
+    # The engine's second choice in this position, for the optional
+    # second-best arrow. Empty when the position has only one legal move.
+    second_best_uci: str = ""
+    second_best_san: str = ""
     # Forced-mate distance in moves from the side-to-move's POV (positive = the
     # side to move mates, negative = it gets mated). None when not a mate.
     mate_in: int | None = None

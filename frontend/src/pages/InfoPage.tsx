@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { CLASS_ORDER, CLASS_STYLES } from '../chess/classification';
 import { BOARD_THEMES } from '../chess/boardTheme';
 import { availablePieceSets, PIECE_SETS } from '../chess/pieceSets';
-import { ClassificationIcon } from '../components/ClassificationIcon';
+import { ClassificationIcon, ICON_SIZE } from '../components/ClassificationIcon';
 
 // Reference page for everything the app does. Kept as a real guide rather than
 // marketing copy: each section says what the feature is, where to find it, and
@@ -113,7 +113,7 @@ export function InfoPage() {
         <div className="info-legend">
           {CLASS_ORDER.map((c) => (
             <div key={c} className="info-legend-row">
-              <ClassificationIcon classification={c} size={20} />
+              <ClassificationIcon classification={c} size={ICON_SIZE.summary} />
               <strong style={{ color: CLASS_STYLES[c].color }}>{c}</strong>
               <span className="muted">{CLASS_MEANINGS[c]}</span>
             </div>

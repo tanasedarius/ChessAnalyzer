@@ -1,7 +1,32 @@
 import { Fragment } from 'react';
 import type { Classification, GameDetail, PlayerStats } from '../api/types';
 import { CLASS_ORDER } from '../chess/classification';
-import { ClassificationIcon } from './ClassificationIcon';
+import { ClassificationIcon, ICON_SIZE } from './ClassificationIcon';
+
+/** A small ⓘ whose explanation appears on hover or keyboard focus. */
+function InfoTip({ text, label }: { text: string; label: string }) {
+  return (
+    <button type="button" className="info-tip" aria-label={label} title={text}>
+      i
+      <span className="info-tip-text" role="tooltip">
+        {text}
+      </span>
+    </button>
+  );
+}
+
+const ACPL_HELP =
+  'Average Centipawn Loss — the average evaluation given up per move versus ' +
+  "the engine's best move, in hundredths of a pawn. Lower is better.";
+
+const PHASE_HELP =
+  'A rough approximation derived from accuracy — NOT an official rating. ' +
+  'Phase accuracy is mapped onto an Elo-like scale through fixed anchor ' +
+  'points (roughly 70% ≈ 1100, 80% ≈ 1500, 85% ≈ 1750, 90% ≈ 2050, 96% ≈ ' +
+  '2500) and rounded to the nearest 25. Accuracy measures lost win ' +
+  'probability, so a phase whose result was already decided can score high ' +
+  'even on loose moves — read the endgame figure with that in mind. Phases ' +
+  'with fewer than 3 moves show a dash.';
 
 // Per-player accuracy, classification counts, opening, and turning point.
 export function GameSummary({
@@ -20,14 +45,22 @@ export function GameSummary({
 
       <div className="accuracy-row">
         <div className="acc-box">
-          <div className="muted">{game.white || 'White'}</div>
+          <div className="player-colour">White</div>
+          <div className="muted">{game.white || '—'}</div>
           <div className="big">{ws.accuracy.toFixed(1)}%</div>
-          <div className="muted">ACPL {ws.acpl.toFixed(0)}</div>
+          <div className="muted">
+            ACPL {ws.acpl.toFixed(0)}
+            <InfoTip text={ACPL_HELP} label="What is ACPL?" />
+          </div>
         </div>
         <div className="acc-box">
-          <div className="muted">{game.black || 'Black'}</div>
+          <div className="player-colour">Black</div>
+          <div className="muted">{game.black || '—'}</div>
           <div className="big">{bs.accuracy.toFixed(1)}%</div>
-          <div className="muted">ACPL {bs.acpl.toFixed(0)}</div>
+          <div className="muted">
+            ACPL {bs.acpl.toFixed(0)}
+            <InfoTip text={ACPL_HELP} label="What is ACPL?" />
+          </div>
         </div>
       </div>
 
@@ -84,7 +117,7 @@ function Row({
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <ClassificationIcon classification={label} size={16} />
+        <ClassificationIcon classification={label} size={ICON_SIZE.summary} />
         {label}
       </div>
       <div style={{ textAlign: 'right' }}>{w}</div>
@@ -137,7 +170,13 @@ function PhaseStrength({
 
   return (
     <div style={{ margin: '12px 0' }}>
-      <div className="muted">Estimated strength by phase</div>
+      <div className="muted">
+        Estimated strength by phase
+        <InfoTip
+          text={PHASE_HELP}
+          label="How estimated strength is calculated"
+        />
+      </div>
       <div className="phase-table">
         <div className="phase-head" />
         <div className="phase-head" title={game.white}>
@@ -165,12 +204,6 @@ function PhaseStrength({
           );
         })}
       </div>
-      <p className="phase-caption muted">
-        A rough approximation derived from accuracy — <strong>not</strong> an
-        official rating. Accuracy is measured as lost win probability, so a
-        phase where the result was already decided can score high even on loose
-        moves; read the endgame figure with that in mind.
-      </p>
     </div>
   );
 }

@@ -31,9 +31,38 @@ export interface GamesBrowseState {
 export interface AnalyzerViewState {
   ply: number;
   flipped: boolean;
-  /** Whether the "best move" suggestion arrow is switched on. */
-  showBestArrow: boolean;
 }
+
+/**
+ * Display preferences for the analyzer, set from its own gear panel.
+ *
+ * App-wide rather than per-game: these are how you like to READ a game, not
+ * where you were in one. Session-scoped, so they survive navigating away and
+ * back. (Explore depth is deliberately NOT here — it is a real engine setting
+ * that the backend resolves, so it lives in the settings table and persists
+ * across restarts.)
+ */
+export interface AnalyzerPrefs {
+  bestArrow: boolean;
+  secondBestArrow: boolean;
+  moveTypeIcon: boolean;
+  /** Delay between moves during whole-game auto-play, in ms. */
+  autoPlayMs: number;
+  /**
+   * True once `bestArrow` has been seeded from the Settings screen's default.
+   * Seeding happens once per session, not once per analyzer mount, so leaving
+   * the page and coming back does not overwrite a gear-panel choice.
+   */
+  seededFromSettings: boolean;
+}
+
+export const DEFAULT_ANALYZER_PREFS: AnalyzerPrefs = {
+  bestArrow: true,
+  secondBestArrow: false,
+  moveTypeIcon: true,
+  autoPlayMs: 900,
+  seededFromSettings: false,
+};
 
 const EMPTY_BROWSE: GamesBrowseState = {
   username: '',
@@ -62,6 +91,9 @@ interface SessionContextValue {
   /** Board position/orientation per game id. */
   getView: (id: string) => AnalyzerViewState | undefined;
   putView: (id: string, view: AnalyzerViewState) => void;
+
+  analyzerPrefs: AnalyzerPrefs;
+  patchAnalyzerPrefs: (patch: Partial<AnalyzerPrefs>) => void;
 }
 
 const SessionContext = createContext<SessionContextValue | undefined>(undefined);
@@ -70,6 +102,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [browse, setBrowse] = useState<GamesBrowseState>(EMPTY_BROWSE);
   // State, not a ref: the nav has to re-render when this changes.
   const [lastGameRoute, setLastGameRoute] = useState<string | null>(null);
+  const [analyzerPrefs, setAnalyzerPrefs] = useState<AnalyzerPrefs>(
+    DEFAULT_ANALYZER_PREFS,
+  );
 
   // Refs, not state: these are caches read during render by whichever page is
   // mounted. Storing them in state would re-render every consumer on each
@@ -84,6 +119,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const getGame = useCallback((id: string) => gamesRef.current.get(id), []);
   const putGame = useCallback((game: GameDetail) => {
     gamesRef.current.set(game.id, game);
+  }, []);
+
+  const patchAnalyzerPrefs = useCallback((patch: Partial<AnalyzerPrefs>) => {
+    setAnalyzerPrefs((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const getView = useCallback((id: string) => viewRef.current.get(id), []);
@@ -101,8 +140,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       putGame,
       getView,
       putView,
+      analyzerPrefs,
+      patchAnalyzerPrefs,
     }),
-    [browse, patchBrowse, lastGameRoute, getGame, putGame, getView, putView],
+    [
+      browse,
+      patchBrowse,
+      lastGameRoute,
+      getGame,
+      putGame,
+      getView,
+      putView,
+      analyzerPrefs,
+      patchAnalyzerPrefs,
+    ],
   );
 
   return (

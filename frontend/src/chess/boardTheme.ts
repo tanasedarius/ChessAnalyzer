@@ -57,6 +57,11 @@ export const LAST_MOVE_HIGHLIGHT: Record<string, string | number> = {
 // Colour of the "best move" suggestion arrow, in chess.com's teal-green.
 export const BEST_MOVE_ARROW_COLOR = 'rgba(26, 170, 134, 0.85)';
 
+// The optional second-best arrow. Amber, chosen to stay clearly distinct from
+// the teal best-move arrow on every board theme — a blue would collide with the
+// Blue and Ice boards, and a red would read as "mistake".
+export const SECOND_BEST_ARROW_COLOR = 'rgba(232, 164, 42, 0.85)';
+
 // Fallback animation duration (ms) when settings have not loaded yet. The
 // effective value comes from the user's "Board animation speed" setting.
 export const ANIMATION_MS = 220;

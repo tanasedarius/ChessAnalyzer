@@ -146,6 +146,13 @@ class MoveAnalysis(Base):
     best_move_san: Mapped[str] = mapped_column(String, default="")
     pv: Mapped[str] = mapped_column(Text, default="")  # space-separated UCI PV
 
+    # The engine's SECOND choice in this position, from the same multipv gap
+    # probe that feeds the "Great" label. Drawn as the optional second-best
+    # arrow. Added after the original schema, so `_migrate_app_schema`
+    # backfills it; empty on rows analysed before this existed.
+    second_best_uci: Mapped[str] = mapped_column(String, default="")
+    second_best_san: Mapped[str] = mapped_column(String, default="")
+
     classification: Mapped[str] = mapped_column(String, default="")
 
     game: Mapped[Game] = relationship(back_populates="moves")

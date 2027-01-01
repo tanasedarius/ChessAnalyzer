@@ -12,7 +12,8 @@ import { BOARD_STYLE, LAST_MOVE_HIGHLIGHT } from '../chess/boardTheme';
 import { useBoardPreferences, useSound } from '../hooks/useAppPreferences';
 import { soundForSan } from '../audio/sounds';
 import { formatEval } from '../chess/eval';
-import { ClassificationIcon } from '../components/ClassificationIcon';
+import { ClassificationIcon, ICON_SIZE } from '../components/ClassificationIcon';
+import { MoveBadgeOverlay } from '../components/MoveBadgeOverlay';
 import { Spinner } from '../components/Spinner';
 
 // 'intro' = the puzzle's opening opponent move is animating in; the board is
@@ -341,13 +342,14 @@ export function PuzzlesPage() {
 
   /** Playing a move while continuing: append it and evaluate it. */
   const onContinueDrop = (from: string, to: string): boolean => {
-    const tip = historyRef.current.length - 1;
-    // Only from the live tip; rewinding stays review-only, as during solving.
-    if (viewIndex !== tip) return false;
-    const current = historyRef.current[tip];
-    if (!current) return false;
+    // Free play may branch from any position at or after the end of the scored
+    // solution. Earlier positions belong to the solution line and stay
+    // review-only, so reviewing a solve can never destroy it.
+    if (viewIndex < solutionEnd) return false;
+    const base = historyRef.current[viewIndex];
+    if (!base) return false;
 
-    const probe = new Chess(current.fen);
+    const probe = new Chess(base.fen);
     let uci: string;
     try {
       const mv = probe.move({ from, to, promotion: 'q' });
@@ -356,10 +358,18 @@ export function PuzzlesPage() {
       return false; // illegal — the board snaps back
     }
 
+    // Branching off an earlier position discards everything after it, so the
+    // history stays a single line. The authoritative board is re-seeded at the
+    // branch point to match.
+    if (viewIndex < historyRef.current.length - 1) {
+      chessRef.current = new Chess(base.fen);
+      applyHistory(historyRef.current.slice(0, viewIndex + 1));
+    }
+
     // pushMove is the single place that mutates the board + history, so the
     // two cannot drift apart.
     if (!pushMove(uci)) return false;
-    evaluateContinued(current.fen, uci, probe.fen(), tip + 1);
+    evaluateContinued(base.fen, uci, probe.fen(), viewIndex + 1);
     return true;
   };
 
@@ -473,9 +483,9 @@ export function PuzzlesPage() {
 
   const shown = history[viewIndex];
   const canPlay = phase === 'playing' && isLive;
-  // While continuing, input is allowed only at the live tip — same review-only
-  // rule as during the solve.
-  const canContinuePlay = continuing && isLive;
+  // While continuing, a move may be played from any free-play position: doing
+  // so branches the line and discards whatever followed.
+  const canContinuePlay = continuing && viewIndex >= solutionEnd;
 
   // Highlight the move that produced the position on screen.
   const squareStyles: Record<string, Record<string, string | number>> = {};
@@ -521,19 +531,30 @@ export function PuzzlesPage() {
           {error && phase === 'error' && <div className="error">{error}</div>}
 
           {shown && (
-            <Chessboard
-              position={shown.fen}
-              boardOrientation={orientation}
-              arePiecesDraggable={canPlay || canContinuePlay}
-              onPieceDrop={onDrop}
-              customSquareStyles={squareStyles}
-              customBoardStyle={BOARD_STYLE}
-              customLightSquareStyle={board.lightSquare}
-              customDarkSquareStyle={board.darkSquare}
-              animationDuration={board.animationMs}
-              showBoardNotation={board.showCoordinates}
-              customPieces={board.customPieces}
-            />
+            <div style={{ position: 'relative' }}>
+              <Chessboard
+                position={shown.fen}
+                boardOrientation={orientation}
+                arePiecesDraggable={canPlay || canContinuePlay}
+                onPieceDrop={onDrop}
+                customSquareStyles={squareStyles}
+                customBoardStyle={BOARD_STYLE}
+                customLightSquareStyle={board.lightSquare}
+                customDarkSquareStyle={board.darkSquare}
+                animationDuration={board.animationMs}
+                showBoardNotation={board.showCoordinates}
+                customPieces={board.customPieces}
+              />
+              {/* Classification badge for free-play moves, on the square the
+                  move landed on — the same treatment as the analyzer. */}
+              {shown.classification && shown.to && (
+                <MoveBadgeOverlay
+                  square={shown.to}
+                  classification={shown.classification}
+                  flipped={orientation === 'black'}
+                />
+              )}
+            </div>
           )}
 
           {/* History controls */}
@@ -650,8 +671,9 @@ export function PuzzlesPage() {
               </div>
               {!isLive && (
                 <span className="hint" style={{ display: 'block', marginTop: 6 }}>
-                  Reviewing an earlier position — step to the latest move to keep
-                  playing.
+                  {viewIndex >= solutionEnd
+                    ? 'Playing a move here replaces the moves that followed it.'
+                    : 'This is part of the puzzle solution — step forward to keep playing.'}
                 </span>
               )}
             </div>
@@ -716,7 +738,7 @@ export function PuzzlesPage() {
                       {h.classification && (
                         <ClassificationIcon
                           classification={h.classification}
-                          size={14}
+                          size={ICON_SIZE.compact}
                         />
                       )}
                     </button>

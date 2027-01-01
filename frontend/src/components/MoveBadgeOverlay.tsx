@@ -1,10 +1,10 @@
 import type { Classification } from '../api/types';
-import { ClassificationIcon } from './ClassificationIcon';
+import { ClassificationIcon, ICON_SIZE } from './ClassificationIcon';
 
 // chess.com-style classification badge pinned to the top-right corner of the
 // square a move landed on. Positioned in percentages over the board wrapper so
 // it scales with the board, and mirrored when the board is flipped.
-const BADGE_PX = 22;
+const BADGE_PX = ICON_SIZE.board;
 
 export function MoveBadgeOverlay({
   square,

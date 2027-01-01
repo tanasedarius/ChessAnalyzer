@@ -8,6 +8,26 @@
 import type { Classification } from '../api/types';
 import { CLASS_STYLES } from '../chess/classification';
 
+/**
+ * Central sizes for the classification badges, in px.
+ *
+ * Deliberately prominent — these are the thing the eye goes to when scanning a
+ * game, and at the old 14-16px they read as decoration rather than information.
+ * Kept here rather than at each call site so the set stays consistent.
+ */
+export const ICON_SIZE = {
+  /** Beside each SAN in the move list. */
+  list: 22,
+  /** Overlaid on the board square a move landed on — the most prominent one. */
+  board: 34,
+  /** Legend rows in the summary panel and the Info page. */
+  summary: 22,
+  /** Inline with the under-board move readout. */
+  inline: 26,
+  /** Inside a compact chip, e.g. a variation move. */
+  compact: 19,
+} as const;
+
 type Glyph =
   | { kind: 'text'; text: string }
   | { kind: 'check' }
