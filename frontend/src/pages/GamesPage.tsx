@@ -29,6 +29,39 @@ function formatDate(epoch: number): string {
   return new Date(epoch * 1000).toLocaleDateString();
 }
 
+/** Turn an import response's "YYYY/MM" into a picker entry. */
+function archiveFromKey(key: string): ArchiveInfo | null {
+  const [year, month] = key.split('/').map(Number);
+  if (!Number.isFinite(year) || !Number.isFinite(month)) return null;
+  return {
+    year,
+    month,
+    label: `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`,
+  };
+}
+
+/**
+ * Add any month we just imported that the archive index does not list yet.
+ *
+ * chess.com's archives index lags its per-month games endpoint, so right after
+ * a rollover an import can pull a month the index has never heard of. Without
+ * this the picker would point at a month it has no option for.
+ * Self-correcting: once the index catches up the union is a no-op.
+ */
+function withImportedMonths(
+  listed: ArchiveInfo[],
+  imported: string[],
+): ArchiveInfo[] {
+  const have = new Set(listed.map((a) => a.label));
+  const extra = imported
+    .map(archiveFromKey)
+    .filter((a): a is ArchiveInfo => a !== null && !have.has(a.label));
+  if (extra.length === 0) return listed;
+  return [...listed, ...extra].sort(
+    (a, b) => b.year - a.year || b.month - a.month,
+  );
+}
+
 export function GamesPage() {
   const navigate = useNavigate();
   const { settings } = useSettings();
@@ -99,7 +132,11 @@ export function GamesPage() {
         patchBrowse({
           games: resp.games,
           selectedArchive: resp.archive,
-          ...(refreshed ? { archives: refreshed } : {}),
+          // Only when the refresh succeeded; otherwise keep the list we had,
+          // which is the documented non-fatal behaviour above.
+          ...(refreshed
+            ? { archives: withImportedMonths(refreshed, resp.archives ?? []) }
+            : {}),
         });
       } catch (err) {
         setError(err instanceof ApiError ? err.message : String(err));
