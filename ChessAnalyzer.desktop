@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Chess Analyzer
+GenericName=Chess Analysis
+Comment=Analyze your chess.com games with Stockfish and train on puzzles
+# EDIT THESE TWO PATHS to where you cloned the repo, then copy this file to
+# ~/.local/share/applications/ — or just run ./install-desktop-entry.sh, which
+# fills them in for you.
+Exec=/path/to/ChessAnalyzer/start.sh
+Icon=/path/to/ChessAnalyzer/assets/chess-analyzer.svg
+# No terminal window: start.sh starts the containers detached and exits.
+Terminal=false
+Categories=Game;BoardGame;
+Keywords=chess;stockfish;analysis;puzzles;
+StartupNotify=true

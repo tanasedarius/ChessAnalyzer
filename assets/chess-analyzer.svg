@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"
+     role="img" aria-label="Chess Analyzer">
+  <title>Chess Analyzer</title>
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="#779556"/>
+  <g fill="#ebecd0">
+    <!-- Knight facing left. The head juts out over a narrower neck, with the
+         throat scooped in under the jaw: that profile is what reads as a
+         knight rather than as an animal. Original artwork. -->
+    <path d="M 12 25
+             C 13 20 17 16 23 13
+             L 26 6 L 30 12 L 35 8
+             C 39 13 41 18 42 24
+             C 44 31 45 39 45 46
+             L 25 46
+             C 25 40 26 35 29 32
+             C 24 32 18 31 15 29
+             C 13 28 12 27 12 25 Z"/>
+    <!-- Plinth -->
+    <rect x="17" y="45" width="32" height="7" rx="2"/>
+  </g>
+  <circle cx="25" cy="20" r="1.9" fill="#2f3a24"/>
+</svg>

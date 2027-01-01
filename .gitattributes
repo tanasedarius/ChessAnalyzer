@@ -1,0 +1,9 @@
+# Line endings for the launcher scripts.
+#
+# cmd.exe is fussy about line endings in batch files, so .bat must arrive as
+# CRLF on a Windows checkout regardless of the user's core.autocrlf setting.
+# Shell scripts must stay LF or bash fails with "bad interpreter".
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh  text eol=lf
+*.desktop text eol=lf

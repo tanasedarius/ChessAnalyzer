@@ -41,7 +41,31 @@ Get one at <https://aistudio.google.com/apikey> (free, no card needed).
 **You can skip this entirely** — leave it blank or don't create `.env` at all.
 Everything works without a key; only the "Explain this move" button is disabled.
 
+The key stays in *your* `.env`, which is gitignored and never committed — each
+person who runs this fills in their own (or none).
+
 ### 4. Start it
+
+**One-click launch (easiest)**
+
+- **Windows:** double-click **`start.bat`**. It starts the app in the
+  background, waits until it is ready, and opens it in your browser. When you
+  are done, double-click **`stop.bat`**. That is the whole routine — no
+  terminal to keep open.
+- **Linux / macOS:** run **`./start.sh`**, and **`./stop.sh`** to stop. Same
+  behaviour: detached, waits for the app, then opens your browser.
+- **Linux app-menu icon:** run `./install-desktop-entry.sh` once and "Chess
+  Analyzer" appears in your application menu with an icon, launching without a
+  terminal. Remove it again with `./install-desktop-entry.sh --uninstall`.
+  (Prefer to do it by hand? Edit the `Exec=` and `Icon=` paths in
+  `ChessAnalyzer.desktop` to point at your clone, then copy it to
+  `~/.local/share/applications/`.)
+
+> The **first** launch builds the images: a few hundred MB and several minutes.
+> Every launch after that takes a few seconds.
+
+**Manual (the fallback, and what those scripts run for you)**
+
 Open a terminal **in the project folder** (on Windows: right-click the folder →
 *Open in Terminal*, or in Explorer type `cmd` in the address bar) and run:
 
@@ -53,8 +77,10 @@ docker compose up             # every time after that
 ### 5. Open the app
 <http://localhost:8080>
 
-That's it. To stop it, press `Ctrl+C` in that terminal, or run
-`docker compose down`.
+(`start.bat` / `start.sh` open this for you.)
+
+That's it. To stop it: double-click `stop.bat`, run `./stop.sh`, or press
+`Ctrl+C` in the terminal you started it from.
 
 > The first build downloads a few hundred MB and takes several minutes. Later
 > starts take a few seconds. Your imported games, analysis and puzzle progress
@@ -322,6 +348,11 @@ step-by-step version. What the stack actually does:
 ## 10. Project layout
 
 ```
+start.sh / stop.sh       one-click launch + stop (Linux/macOS)
+start.bat / stop.bat     one-click launch + stop (Windows, double-click)
+install-desktop-entry.sh installs the app-menu entry + icon (Linux)
+ChessAnalyzer.desktop    app-menu entry template (edit the paths, or use the installer)
+assets/                  app icon (original artwork)
 backend/     FastAPI app, Stockfish wrapper, chess.com + Gemini clients, SQLite
   app/
     services/   engine, chesscom, gemini, classification, analysis, puzzles, ...
@@ -354,6 +385,11 @@ pool that the interactive endpoints (explore, mate-line) depend on.
 The app's own code aside, these bundled assets are third-party work, used under
 the licenses below. **None of chess.com's assets (artwork, icons or audio) are
 used anywhere in this project.**
+
+### App icon
+`assets/chess-analyzer.svg` (and the 256px PNG beside it) is original artwork
+drawn for this project — a knight silhouette in the app's own board colours.
+Not derived from any third-party piece set.
 
 ### Chess piece sets
 Selectable under *Settings → Appearance → Piece set*. Files live in
