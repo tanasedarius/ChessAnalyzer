@@ -4,20 +4,11 @@ import { Chessboard } from 'react-chessboard';
 import type { Arrow, Square } from 'react-chessboard/dist/chessboard/types';
 import { Chess } from 'chess.js';
 import { api, ApiError } from '../api/client';
-import type {
-  Classification,
-  ExploreResponse,
-  GameDetail,
-  MateLineMove,
-  MoveDTO,
-} from '../api/types';
+import type { GameDetail, MoveDTO } from '../api/types';
 import { parsePgn } from '../chess/pgn';
 import { classStyle } from '../chess/classification';
-import { formatEval, mateInFromCp, whiteToMoveFromFen } from '../chess/eval';
-import {
-  BOARD_STYLE,
-  LAST_MOVE_HIGHLIGHT,
-} from '../chess/boardTheme';
+import { mateInFromCp, whiteToMoveFromFen } from '../chess/eval';
+import { BOARD_STYLE, LAST_MOVE_HIGHLIGHT } from '../chess/boardTheme';
 import { suggestionArrows } from '../chess/arrows';
 import { useBoardPreferences, useSound } from '../hooks/useAppPreferences';
 import { soundForSan } from '../audio/sounds';
@@ -25,9 +16,17 @@ import { EvalBar } from '../components/EvalBar';
 import { EvalGraph } from '../components/EvalGraph';
 import { MoveList } from '../components/MoveList';
 import { MoveBadgeOverlay } from '../components/MoveBadgeOverlay';
-import { ClassificationIcon, ICON_SIZE } from '../components/ClassificationIcon';
 import { AnalysisDisplayPanel } from '../components/AnalysisDisplayPanel';
 import { GameSummary } from '../components/GameSummary';
+import { AnalysisProgressCard } from '../components/analyzer/AnalysisProgressCard';
+import { EvalReadout } from '../components/analyzer/EvalReadout';
+import { ExplainPanel } from '../components/analyzer/ExplainPanel';
+import { MatePanel } from '../components/analyzer/MatePanel';
+import { PlaybackControls } from '../components/analyzer/PlaybackControls';
+import { VariationStrip } from '../components/analyzer/VariationStrip';
+import { useAutoPlay } from '../hooks/useAutoPlay';
+import { useExplore } from '../hooks/useExplore';
+import { useMatePlayback } from '../hooks/useMatePlayback';
 import { useGameNavigation } from '../hooks/useGameNavigation';
 import { useSession } from '../context/SessionContext';
 import { useSettings } from '../context/SettingsContext';
@@ -35,51 +34,15 @@ import { Spinner } from '../components/Spinner';
 
 const POLL_MS = 1200;
 
-/** One move played inside a variation, with the badge it earned when played. */
-interface ExploreMove {
-  san: string;
-  from: string;
-  to: string;
-  classification: Classification;
-}
-
-/** A forced mating line being stepped through on the board. */
-interface MatePlayback {
-  /** Position the line starts from (index 0). */
-  baseFen: string;
-  /** Eval of that position, so the bar stays meaningful during playback. */
-  baseEvalCp: number;
-  /** Side-to-move-relative distance; negative = the side to move gets mated. */
-  mateIn: number;
-  moves: MateLineMove[];
-  /** 0 = base position, N = after N moves of the line. */
-  index: number;
-  reachesMate: boolean;
-}
-
-/** How long to linger on each move when the mate line auto-advances. */
-const MATE_STEP_MS = 850;
-
 /**
- * Wording for the mate button.
+ * Game analyzer: board, navigation, explore mode, mate playback and the
+ * analysis side panel.
  *
- * The old label read "Show mate (M4) against", which was confusing in both
- * directions: the dangling "against" said nothing about who was mating, and M1
- * read oddly. Now it says plainly who mates and in how many.
+ * This component orchestrates. The self-contained pieces live next door:
+ * explore state in `useExplore`, auto-play in `useAutoPlay`, the forced-mate
+ * walkthrough in `useMatePlayback`, and the presentational blocks in
+ * `components/analyzer/`.
  */
-function mateButtonLabel(mateIn: number): string {
-  const n = Math.abs(mateIn);
-  const moves = `${n} move${n === 1 ? '' : 's'}`;
-  return mateIn > 0 ? `♛ Show mate in ${moves}` : `♛ Opponent mates in ${moves}`;
-}
-
-/** Header tag for the mate playback panel; never leaves a dangling "against". */
-function mateTagLabel(mateIn: number): string {
-  const n = Math.abs(mateIn);
-  const moves = `${n} move${n === 1 ? '' : 's'}`;
-  return mateIn > 0 ? `Forced mate in ${moves}` : `Mated in ${moves}`;
-}
-
 export function AnalyzerPage() {
   const { id = '' } = useParams();
   const { getGame, putGame, getView, putView, setLastGameRoute } = useSession();
@@ -99,35 +62,10 @@ export function AnalyzerPage() {
   const { analyzerPrefs, patchAnalyzerPrefs } = useSession();
   const arrowDefaultApplied = useRef(false);
 
-  // Gear panel + whole-game auto-play.
   const [showAnalysisPanel, setShowAnalysisPanel] = useState(false);
-  const [autoPlaying, setAutoPlaying] = useState(false);
-  const autoPlayTimerRef = useRef<number | null>(null);
   const [reanalyzing, setReanalyzing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
-
-  // Explore (variation) mode. Entered automatically by playing a move on the
-  // board; the variation never touches the cached mainline analysis.
-  const [exploring, setExploring] = useState(false);
-  const [exploreFen, setExploreFen] = useState<string>('');
-  // Each explored move keeps the classification it was given when played.
-  const [exploreMoves, setExploreMoves] = useState<ExploreMove[]>([]);
-  const [exploreInfo, setExploreInfo] = useState<ExploreResponse | null>(null);
-  // Held separately from exploreInfo so the eval bar keeps showing a real
-  // number while an engine request is in flight, instead of dropping to zero.
-  const [exploreEvalCp, setExploreEvalCp] = useState(0);
-  const [exploreThinking, setExploreThinking] = useState(false);
-  // Guards against a slow earlier response overwriting a newer position's eval
-  // or landing a badge on the wrong move.
-  const exploreSeq = useRef(0);
-
-  // Guided "show the mate" playback. Like explore, it is a view over a
-  // variation and never touches the cached mainline analysis.
-  const [matePlayback, setMatePlayback] = useState<MatePlayback | null>(null);
-  const [mateLoading, setMateLoading] = useState(false);
-  const [mateAuto, setMateAuto] = useState(false);
-  const mateTimerRef = useRef<number | null>(null);
 
   // AI explanation state.
   const [explainAvailable, setExplainAvailable] = useState(false);
@@ -143,11 +81,28 @@ export function AnalyzerPage() {
   const replay = useMemo(() => (game ? parsePgn(game.pgn) : null), [game]);
   const totalPlies = replay?.plies.length ?? 0;
 
+  const explore = useExplore();
+
   const nav = useGameNavigation(
     totalPlies,
-    exploring,
+    explore.exploring,
     restoredView.current?.ply ?? 0,
   );
+
+  const autoPlay = useAutoPlay({
+    ply: nav.ply,
+    totalPlies,
+    next: nav.next,
+    goToStart: nav.start,
+    blocked: explore.exploring,
+    delayMs: analyzerPrefs.autoPlayMs,
+  });
+
+  const mate = useMatePlayback({
+    playSoundEffect,
+    onBeforeStart: explore.exit,
+    onError: setError,
+  });
 
   // Load the game detail.
   const loadGame = useCallback(async () => {
@@ -270,10 +225,10 @@ export function AnalyzerPage() {
     const previous = lastSoundedPly.current;
     lastSoundedPly.current = nav.ply;
     if (previous === null || previous === nav.ply) return;
-    if (exploring || nav.ply === 0 || !replay) return;
+    if (explore.exploring || nav.ply === 0 || !replay) return;
     const landed = replay.plies[nav.ply - 1];
     if (landed) playSoundEffect(soundForSan(landed.san));
-  }, [nav.ply, exploring, replay, playSoundEffect]);
+  }, [nav.ply, explore.exploring, replay, playSoundEffect]);
 
   // Current board FEN and eval for the mainline.
   const mainlineFen = replay?.fenAt(nav.ply) ?? new Chess().fen();
@@ -286,55 +241,11 @@ export function AnalyzerPage() {
 
   const hasAnalysis = game?.analysis_status === 'done';
 
-  // ---- Explore mode ----
-  const exitExplore = useCallback(() => {
-    exploreSeq.current += 1; // invalidate any in-flight eval
-    setExploring(false);
-    setExploreFen('');
-    setExploreMoves([]);
-    setExploreInfo(null);
-    setExploreThinking(false);
-  }, []);
-
-  /** Evaluate an explored position AND classify the move that produced it.
-   *
-   * One request does both (the backend reuses the full-game classification
-   * code at the lighter explore depth). The sequence guard means a slow earlier
-   * reply can neither flicker the eval bar nor badge the wrong move. */
-  const evaluateExplored = useCallback(
-    (fenBefore: string, moveUci: string, fenAfter: string, moveIndex: number) => {
-      const seq = ++exploreSeq.current;
-      setExploreThinking(true);
-      void api
-        .explore({ fen: fenAfter, fenBefore, moveUci })
-        .then((r) => {
-          if (seq !== exploreSeq.current) return; // superseded
-          setExploreInfo(r);
-          setExploreEvalCp(r.eval_cp);
-          if (r.classification) {
-            setExploreMoves((prev) =>
-              prev.map((m, i) =>
-                i === moveIndex ? { ...m, classification: r.classification } : m,
-              ),
-            );
-          }
-        })
-        .catch(() => {
-          if (seq !== exploreSeq.current) return;
-          setExploreInfo(null); // keep the last eval on the bar
-        })
-        .finally(() => {
-          if (seq === exploreSeq.current) setExploreThinking(false);
-        });
-    },
-    [],
-  );
-
   // Playing a move on the board automatically forks into explore mode. On the
   // mainline it branches from the position on screen; inside a variation it
   // extends that variation.
   const onPieceDrop = (sourceSquare: Square, targetSquare: Square): boolean => {
-    const baseFen = exploring ? exploreFen : mainlineFen;
+    const baseFen = explore.exploring ? explore.fen : mainlineFen;
     const chess = new Chess(baseFen);
     let san: string;
     try {
@@ -348,71 +259,25 @@ export function AnalyzerPage() {
       return false; // illegal move — board snaps back
     }
     // Playing a move enters explore mode, which takes over from auto-play.
-    stopAutoPlay();
-
-    const newFen = chess.fen();
+    autoPlay.stop();
     playSoundEffect(soundForSan(san));
-    const entry: ExploreMove = {
+    explore.playMove({
+      baseFen,
+      fenAfter: chess.fen(),
       san,
       from: sourceSquare,
       to: targetSquare,
-      classification: '',
-    };
-    // Index this move will occupy, so the async classification lands on it.
-    const moveIndex = exploring ? exploreMoves.length : 0;
-    if (!exploring) {
-      setExploring(true);
-      setExploreMoves([entry]);
-      // Seed the bar with the mainline eval so it never blanks on entry.
-      setExploreEvalCp(currentEval);
-    } else {
-      setExploreMoves((prev) => [...prev, entry]);
-    }
-    setExploreFen(newFen);
-    evaluateExplored(baseFen, `${sourceSquare}${targetSquare}`, newFen, moveIndex);
+      seedEvalCp: currentEval,
+    });
     return true;
   };
-
-  // ---- Whole-game auto-play ----
-  const stopAutoPlay = useCallback(() => {
-    if (autoPlayTimerRef.current !== null) {
-      window.clearTimeout(autoPlayTimerRef.current);
-      autoPlayTimerRef.current = null;
-    }
-    setAutoPlaying(false);
-  }, []);
-
-  // Step forward on a timer. One move per tick so each lands with the board's
-  // own animation, and it stops by itself at the final ply.
-  useEffect(() => {
-    if (!autoPlaying) return;
-    if (exploring || nav.ply >= totalPlies) {
-      stopAutoPlay();
-      return;
-    }
-    autoPlayTimerRef.current = window.setTimeout(() => {
-      nav.next();
-    }, analyzerPrefs.autoPlayMs);
-    return () => {
-      if (autoPlayTimerRef.current !== null) {
-        window.clearTimeout(autoPlayTimerRef.current);
-        autoPlayTimerRef.current = null;
-      }
-    };
-  }, [
-    autoPlaying, nav.ply, totalPlies, exploring, analyzerPrefs.autoPlayMs,
-    nav, stopAutoPlay,
-  ]);
-
-  // Never leave a timer behind.
-  useEffect(() => stopAutoPlay, [stopAutoPlay]);
 
   // ---- Re-analyze ----
   const reanalyze = useCallback(async () => {
     setReanalyzing(true);
     setError(null);
     setExplainText(null);
-    stopAutoPlay();
+    autoPlay.stop();
     try {
       // force=true discards the cached analysis and restarts whatever the
       // current status is — which is also how a game left stuck on "running"
@@ -433,117 +298,25 @@ export function AnalyzerPage() {
     } finally {
       setReanalyzing(false);
     }
-  }, [id, stopAutoPlay]);
+  }, [id, autoPlay]);
 
-  // ---- Guided mate playback ----
-  const clearMateTimer = useCallback(() => {
-    if (mateTimerRef.current !== null) {
-      window.clearTimeout(mateTimerRef.current);
-      mateTimerRef.current = null;
-    }
-  }, []);
-
-  const exitMatePlayback = useCallback(() => {
-    clearMateTimer();
-    setMateAuto(false);
-    setMatePlayback(null);
-  }, [clearMateTimer]);
-
-  /** Move within the mate line. Any manual step stops the auto-advance. */
-  const stepMate = useCallback(
-    (to: number | ((current: number) => number), manual = true) => {
-      if (manual) {
-        clearMateTimer();
-        setMateAuto(false);
-      }
-      setMatePlayback((prev) => {
-        if (!prev) return prev;
-        const target = typeof to === 'function' ? to(prev.index) : to;
-        const index = Math.max(0, Math.min(prev.moves.length, target));
-        if (index !== prev.index && index > 0) {
-          playSoundEffect(soundForSan(prev.moves[index - 1].san));
-        }
-        return { ...prev, index };
-      });
-    },
-    [clearMateTimer, playSoundEffect],
-  );
-
-  /** Fetch the forced line for the position on the board and start playing it.
-   *
-   * The line comes from the backend rather than the move's cached PV: that PV
-   * is truncated when stored, so for anything past a short mate it would stop
-   * before checkmate. */
-  const showMate = useCallback(
-    async (baseFen: string, evalCp: number, mateIn: number) => {
-      setMateLoading(true);
-      setError(null);
-      try {
-        const line = await api.mateLine(baseFen);
-        if (line.moves.length === 0) {
-          setError('The engine did not return a mating line for this position.');
-          return;
-        }
-        if (exploring) exitExplore();
-        setMatePlayback({
-          baseFen,
-          baseEvalCp: evalCp,
-          mateIn: line.mate_in ?? mateIn,
-          moves: line.moves,
-          index: 0,
-          reachesMate: line.reaches_mate,
-        });
-        setMateAuto(true);
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : String(err));
-      } finally {
-        setMateLoading(false);
-      }
-    },
-    [exploring, exitExplore],
-  );
-
-  // Auto-advance one move at a time, so each step animates on the board.
-  useEffect(() => {
-    if (!mateAuto || !matePlayback) return;
-    if (matePlayback.index >= matePlayback.moves.length) {
-      setMateAuto(false);
-      return;
-    }
-    mateTimerRef.current = window.setTimeout(() => {
-      stepMate((i) => i + 1, false);
-    }, MATE_STEP_MS);
-    return clearMateTimer;
-  }, [mateAuto, matePlayback, stepMate, clearMateTimer]);
-
-  // Never leave a timer running behind us.
-  useEffect(() => clearMateTimer, [clearMateTimer]);
+  /** Leave every variation view and stop auto-play: what any deliberate
+   * navigation does before it moves. */
+  const returnToMainline = useCallback(() => {
+    autoPlay.stop();
+    if (explore.exploring) explore.exit();
+    if (mate.playback) mate.exit();
+  }, [autoPlay, explore, mate]);
 
   /** Navigate the mainline, leaving explore mode if we were in it. */
   const goToMainlinePly = useCallback(
     (ply: number) => {
       // Any deliberate navigation takes over from auto-play. The auto-play
       // timer calls nav.next() directly, so it does not cancel itself here.
-      stopAutoPlay();
-      if (exploring) exitExplore();
-      if (matePlayback) exitMatePlayback();
+      returnToMainline();
       nav.goTo(ply);
     },
-    [exploring, exitExplore, matePlayback, exitMatePlayback, nav, stopAutoPlay],
-  );
-
-  const navButton = (label: string, action: () => void) => (
-    <button
-      className="btn secondary"
-      onClick={() => {
-        stopAutoPlay();
-        if (exploring) exitExplore();
-        if (matePlayback) exitMatePlayback();
-        action();
-      }}
-    >
-      {label}
-    </button>
+    [returnToMainline, nav],
   );
 
   const explain = async () => {
@@ -580,21 +353,17 @@ export function AnalyzerPage() {
 
   // Which line the board is showing. Mate playback wins, then an explored
   // variation, then the real game.
-  const mateStep =
-    matePlayback && matePlayback.index > 0
-      ? matePlayback.moves[matePlayback.index - 1]
-      : null;
-  const boardFen = matePlayback
-    ? mateStep?.fen_after ?? matePlayback.baseFen
-    : exploring
-      ? exploreFen
+  const boardFen = mate.playback
+    ? mate.currentStep?.fen_after ?? mate.playback.baseFen
+    : explore.exploring
+      ? explore.fen
       : mainlineFen;
   // The eval bar stays live in every mode: during mate playback the line is
   // forced, so the position's eval stands for the whole sequence.
-  const barEval = matePlayback
-    ? matePlayback.baseEvalCp
-    : exploring
-      ? exploreEvalCp
+  const barEval = mate.playback
+    ? mate.playback.baseEvalCp
+    : explore.exploring
+      ? explore.evalCp
       : currentEval;
 
   // Is a forced mate available from the position currently on the board?
@@ -602,20 +371,20 @@ export function AnalyzerPage() {
   // lossless), so no extra request and it works for cached analysis.
   const mateIn = mateInFromCp(barEval, whiteToMoveFromFen(boardFen));
   // 0 means "already checkmated", which has no sequence left to play out.
-  const canShowMate = mateIn !== null && mateIn !== 0 && !matePlayback;
+  const canShowMate = mateIn !== null && mateIn !== 0 && !mate.playback;
 
   // Highlight the last move on whichever line is on screen. The library expects
   // style objects as Record<string, string | number>, not React CSSProperties.
   const mainlineLast = nav.ply > 0 ? replay.plies[nav.ply - 1] : undefined;
-  const exploreLast = exploreMoves[exploreMoves.length - 1];
-  const highlightFrom = mateStep
-    ? mateStep.uci.slice(0, 2)
-    : exploring
+  const exploreLast = explore.moves[explore.moves.length - 1];
+  const highlightFrom = mate.currentStep
+    ? mate.currentStep.uci.slice(0, 2)
+    : explore.exploring
       ? exploreLast?.from
       : mainlineLast?.from;
-  const highlightTo = mateStep
-    ? mateStep.uci.slice(2, 4)
-    : exploring
+  const highlightTo = mate.currentStep
+    ? mate.currentStep.uci.slice(2, 4)
+    : explore.exploring
       ? exploreLast?.to
       : mainlineLast?.to;
   const squareStyles: Partial<Record<Square, Record<string, string | number>>> =
@@ -638,28 +407,28 @@ export function AnalyzerPage() {
   //    played move already WAS the best move, at the start position, and before
   //    the game has been analysed (no best-move data exists yet).
   //  * Explore: the best continuation from the position now on the board. Held
-  //    back while a request is in flight, since `exploreInfo` still describes
+  //    back while a request is in flight, since `explore.info` still describes
   //    the previous position and the arrow would point at the wrong squares.
-  // Which moves apply to the board on screen, per mode. Mate playback shows
-  // none: the whole line is already being demonstrated. The toggles and the
-  // "skip a duplicate second-best" rule live in suggestionArrows.
+  // Mate playback shows none: the whole line is already being demonstrated. The
+  // toggles and the "skip a duplicate second-best" rule live in
+  // suggestionArrows.
   const bestArrows: Arrow[] = suggestionArrows(
-    matePlayback
+    mate.playback
       ? ''
-      : exploring
-        ? exploreThinking
+      : explore.exploring
+        ? explore.thinking
           ? ''
-          : exploreInfo?.best_move_uci ?? ''
+          : explore.info?.best_move_uci ?? ''
         : hasAnalysis && nav.ply > 0 && currentMove?.best_move_uci &&
             currentMove.uci !== currentMove.best_move_uci
           ? currentMove.best_move_uci
           : '',
-    matePlayback
+    mate.playback
       ? ''
-      : exploring
-        ? exploreThinking
+      : explore.exploring
+        ? explore.thinking
           ? ''
-          : exploreInfo?.second_best_uci ?? ''
+          : explore.info?.second_best_uci ?? ''
         : hasAnalysis && nav.ply > 0
           ? currentMove?.second_best_uci ?? ''
           : '',
@@ -704,7 +473,7 @@ export function AnalyzerPage() {
                 boardOrientation={flipped ? 'black' : 'white'}
                 // Draggable on the mainline (a move forks into explore), but
                 // not during the guided mate replay.
-                arePiecesDraggable={!matePlayback}
+                arePiecesDraggable={!mate.playback}
                 onPieceDrop={onPieceDrop}
                 customSquareStyles={squareStyles}
                 customArrows={bestArrows}
@@ -717,7 +486,7 @@ export function AnalyzerPage() {
               />
               {/* Classification badge on the destination square of whichever
                   move produced the position on screen. */}
-              {analyzerPrefs.moveTypeIcon && !exploring && !matePlayback &&
+              {analyzerPrefs.moveTypeIcon && !explore.exploring && !mate.playback &&
                 mainlineLast && currentMove?.classification && (
                 <MoveBadgeOverlay
                   square={mainlineLast.to}
@@ -725,7 +494,7 @@ export function AnalyzerPage() {
                   flipped={flipped}
                 />
               )}
-              {analyzerPrefs.moveTypeIcon && exploring && !matePlayback &&
+              {analyzerPrefs.moveTypeIcon && explore.exploring && !mate.playback &&
                 exploreLast?.classification && (
                 <MoveBadgeOverlay
                   square={exploreLast.to}
@@ -736,68 +505,35 @@ export function AnalyzerPage() {
             </div>
           </div>
 
-          <div className="toolbar">
-            {navButton('⏮', nav.start)}
-            {navButton('◀', nav.prev)}
-            {/* Auto-play sits in the middle of the transport controls. */}
-            <button
-              className={`btn${autoPlaying ? '' : ' secondary'}`}
-              onClick={() => {
-                if (autoPlaying) {
-                  stopAutoPlay();
-                  return;
-                }
-                if (exploring) exitExplore();
-                if (matePlayback) exitMatePlayback();
-                // Restart from the beginning if we are already at the end.
-                if (nav.ply >= totalPlies) nav.start();
-                setAutoPlaying(true);
-              }}
-              aria-pressed={autoPlaying}
-              title={
-                autoPlaying
-                  ? 'Pause auto-play'
-                  : 'Play the game through automatically'
+          <PlaybackControls
+            onNavigate={(action) => {
+              returnToMainline();
+              action();
+            }}
+            nav={nav}
+            autoPlaying={autoPlay.playing}
+            onToggleAutoPlay={() => {
+              if (autoPlay.playing) {
+                autoPlay.stop();
+                return;
               }
-            >
-              {autoPlaying ? '❚❚' : '▶▶'}
-            </button>
-            {navButton('▶', nav.next)}
-            {navButton('⏭', nav.end)}
-            <button className="btn secondary" onClick={() => setFlipped((f) => !f)}>
-              ⇅ Flip
-            </button>
-            {/* Display options moved off the toolbar into this panel. */}
-            <button
-              className="btn secondary"
-              onClick={() => setShowAnalysisPanel((v) => !v)}
-              aria-expanded={showAnalysisPanel}
-              title="Analysis display settings"
-            >
-              ⚙ Analysis
-            </button>
-            {exploring && (
-              <button className="btn" onClick={exitExplore}>
-                ← Return to game
-              </button>
-            )}
-            {/* Only shown when the engine says this position is a forced mate
-                with a sequence left to play. */}
-            {canShowMate && mateIn !== null && (
-              <button
-                className="btn btn-mate"
-                onClick={() => void showMate(boardFen, barEval, mateIn)}
-                disabled={mateLoading}
-                title={
-                  mateIn > 0
-                    ? `The side to move forces mate in ${mateIn}`
-                    : `The side to move is mated in ${Math.abs(mateIn)}`
-                }
-              >
-                {mateLoading ? <Spinner /> : mateButtonLabel(mateIn)}
-              </button>
-            )}
-          </div>
+              if (explore.exploring) explore.exit();
+              if (mate.playback) mate.exit();
+              autoPlay.start();
+            }}
+            onFlip={() => setFlipped((f) => !f)}
+            analysisPanelOpen={showAnalysisPanel}
+            onToggleAnalysisPanel={() => setShowAnalysisPanel((v) => !v)}
+            exploring={explore.exploring}
+            onExitExplore={explore.exit}
+            mateIn={canShowMate ? mateIn : null}
+            mateLoading={mate.loading}
+            onShowMate={() => {
+              if (mateIn === null) return;
+              setError(null);
+              void mate.show(boardFen, barEval, mateIn);
+            }}
+          />
 
           {/* Analyzer display settings. Rendered inline under the toolbar so it
               cannot overlap the board or shift it. Shared with the puzzle page,
@@ -809,157 +545,28 @@ export function AnalyzerPage() {
             />
           )}
 
-          {/* Mate playback controls, replacing the usual move readout while a
-              forced line is being stepped through. */}
-          {matePlayback && (
-            <div className="card mate-panel">
-              <div className="mate-panel-row">
-                <span className="variation-tag mate-tag">
-                  {mateTagLabel(matePlayback.mateIn)}
-                </span>
-                <span className="muted" style={{ fontSize: '0.8125rem' }}>
-                  move {matePlayback.index} / {matePlayback.moves.length}
-                </span>
-                <div className="spacer" />
-                <button
-                  className="btn secondary"
-                  onClick={() => stepMate(0)}
-                  disabled={matePlayback.index === 0}
-                >
-                  ⏮
-                </button>
-                <button
-                  className="btn secondary"
-                  onClick={() => stepMate((i) => i - 1)}
-                  disabled={matePlayback.index === 0}
-                >
-                  ◀
-                </button>
-                <button
-                  className="btn secondary"
-                  onClick={() => stepMate((i) => i + 1)}
-                  disabled={matePlayback.index >= matePlayback.moves.length}
-                >
-                  ▶
-                </button>
-                <button
-                  className="btn secondary"
-                  onClick={() => stepMate(matePlayback.moves.length)}
-                  disabled={matePlayback.index >= matePlayback.moves.length}
-                >
-                  ⏭
-                </button>
-                <button className="btn" onClick={exitMatePlayback}>
-                  ← Return to game
-                </button>
-              </div>
-
-              {/* The line itself; click any move to jump to it. */}
-              <div className="mate-line">
-                {matePlayback.moves.map((m, i) => (
-                  <button
-                    key={`${i}-${m.uci}`}
-                    className={`btn secondary mate-move${
-                      matePlayback.index === i + 1 ? ' is-current' : ''
-                    }`}
-                    onClick={() => stepMate(i + 1)}
-                  >
-                    {m.san}
-                  </button>
-                ))}
-              </div>
-
-              {!matePlayback.reachesMate && (
-                <span className="hint">
-                  The engine ran out of search budget before reaching mate; this
-                  is the best forced line it found.
-                </span>
-              )}
-            </div>
+          {mate.playback && (
+            <MatePanel
+              playback={mate.playback}
+              onStep={mate.step}
+              onExit={mate.exit}
+            />
           )}
 
-          {/* Move classification notification — shown in BOTH modes. While
-              exploring it describes the mainline move you branched from. */}
-          <div style={{ marginTop: 6 }} className="muted">
-            Eval: <strong>{formatEval(barEval)}</strong>
-            {mateIn !== null && mateIn !== 0 && (
-              <>
-                {' '}
-                <span
-                  className="variation-tag mate-tag"
-                  title={
-                    mateIn > 0
-                      ? `The side to move mates in ${mateIn}`
-                      : `The side to move is mated in ${Math.abs(mateIn)}`
-                  }
-                >
-                  M{Math.abs(mateIn)}
-                </span>
-              </>
-            )}
-            {currentMove && currentStyle && (
-              <>
-                {' '}· {exploring ? 'branched from ' : ''}
-                {currentMove.san}{' '}
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    verticalAlign: 'middle',
-                  }}
-                >
-                  <ClassificationIcon
-                    classification={currentMove.classification}
-                    size={ICON_SIZE.inline}
-                  />
-                  <strong style={{ color: currentStyle.color }}>
-                    {currentStyle.label}
-                  </strong>
-                </span>
-              </>
-            )}
-          </div>
+          <EvalReadout
+            evalCp={barEval}
+            mateIn={mateIn}
+            move={currentMove}
+            style={currentStyle}
+            exploring={explore.exploring}
+          />
 
-          {exploring && (
-            <div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <span className="variation-tag">Variation</span>
-                {exploreMoves.map((m, i) => (
-                  <span
-                    key={`${i}-${m.san}`}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                  >
-                    <span style={{ fontWeight: 600 }}>{m.san}</span>
-                    {m.classification && (
-                      <ClassificationIcon
-                        classification={m.classification}
-                        size={ICON_SIZE.compact}
-                      />
-                    )}
-                  </span>
-                ))}
-              </div>
-              <div className="muted" style={{ marginTop: 4 }}>
-                {exploreThinking ? (
-                  <Spinner label="Engine thinking…" />
-                ) : exploreInfo ? (
-                  <>
-                    Engine: {formatEval(exploreInfo.eval_cp)} · best{' '}
-                    {exploreInfo.best_move_san}
-                  </>
-                ) : (
-                  'Engine unavailable for this position.'
-                )}
-              </div>
-            </div>
+          {explore.exploring && (
+            <VariationStrip
+              moves={explore.moves}
+              info={explore.info}
+              thinking={explore.thinking}
+            />
           )}
 
           {hasAnalysis && (
@@ -974,62 +581,23 @@ export function AnalyzerPage() {
         <div className="side-panel">
           {/* Analysis control / progress */}
           {!hasAnalysis && (
-            <div className="card">
-              {analyzing ? (
-                <div>
-                  <div style={{ marginBottom: 8 }}>
-                    <Spinner label={`Analyzing… ${Math.round(progress * 100)}%`} />
-                  </div>
-                  <div className="progress-bar">
-                    <div className="fill" style={{ width: `${progress * 100}%` }} />
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <p className="muted" style={{ marginTop: 0 }}>
-                    This game is not analysed yet.
-                  </p>
-                  <button className="btn" onClick={startAnalysis}>
-                    Analyze with Stockfish
-                  </button>
-                </div>
-              )}
-            </div>
+            <AnalysisProgressCard
+              analyzing={analyzing}
+              progress={progress}
+              onStart={() => void startAnalysis()}
+            />
           )}
 
           {/* Explanation — still about the mainline move at this ply. */}
           {hasAnalysis && (
-            <div className="card">
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <strong>AI explanation</strong>
-                <button
-                  className="btn secondary"
-                  onClick={explain}
-                  disabled={!explainAvailable || !currentMove || explainLoading}
-                  title={
-                    !explainAvailable
-                      ? 'Add a Gemini API key in Settings to enable explanations.'
-                      : !currentMove
-                        ? 'Step to a move first.'
-                        : ''
-                  }
-                >
-                  {explainLoading ? <Spinner /> : 'Explain this move'}
-                </button>
-              </div>
-              {explainError && <div className="error">{explainError}</div>}
-              {explainText && (
-                <div className="explain-box" style={{ marginTop: 10 }}>
-                  {explainText}
-                </div>
-              )}
-            </div>
+            <ExplainPanel
+              available={explainAvailable}
+              hasMove={!!currentMove}
+              loading={explainLoading}
+              text={explainText}
+              error={explainError}
+              onExplain={() => void explain()}
+            />
           )}
 
           {/* Summary */}
@@ -1053,7 +621,7 @@ export function AnalyzerPage() {
           {/* Move list — clicking a move returns to the mainline. */}
           <MoveList
             moves={moveListData(game, replay)}
-            currentPly={exploring ? -1 : nav.ply}
+            currentPly={explore.exploring ? -1 : nav.ply}
             onSelect={goToMainlinePly}
           />
         </div>
@@ -1085,6 +653,6 @@ function moveListData(
     second_best_uci: '',
     second_best_san: '',
     pv: [],
-    classification: '',
+    classification: '' as const,
   }));
 }
