@@ -123,10 +123,17 @@ class _EngineHandle:
                 pass
 
 
+# How many Stockfish processes the shared pool keeps alive. Each one serves a
+# single request at a time (guarded by its own lock), so this is the real cap on
+# how much engine work can happen at once. `analysis_service` sizes its
+# concurrent-analysis limit from this, so the two cannot drift apart.
+ENGINE_POOL_SIZE = 2
+
+
 class EnginePool:
     """A tiny pool of reusable Stockfish processes."""
 
-    def __init__(self, path: str, size: int = 2) -> None:
+    def __init__(self, path: str, size: int = ENGINE_POOL_SIZE) -> None:
         self._path = path
         self._size = max(1, size)
         self._handles: list[_EngineHandle] = []

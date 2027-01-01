@@ -20,11 +20,28 @@ import chess.pgn
 from ..db import AppSession
 from ..models import Game, GameAnalysisMeta, MoveAnalysis
 from . import classification as clf
-from .engine import EnginePool, EvalResult, get_pool
+from .engine import ENGINE_POOL_SIZE, EnginePool, EvalResult, get_pool
 
 # Guard against launching two analyses for the same game concurrently.
 _in_progress: set[str] = set()
 _in_progress_lock = asyncio.Lock()
+
+# How many full-game analyses may run at once, across all callers.
+#
+# Sized to the engine pool (one in-flight analysis per Stockfish process):
+#   * More tasks than engines buys nothing. Every engine call already blocks on
+#     a per-process lock, so extra analyses would only queue there — but they
+#     queue while holding a thread from asyncio's default executor, and those
+#     threads are shared with the interactive endpoints (explore, mate-line,
+#     the Settings engine probe). A handful of simultaneous game analyses could
+#     therefore starve the snappy requests the UI depends on.
+#   * Fewer would leave an engine process idle.
+#
+# Games over the limit are NOT rejected: they are marked "running" with 0
+# progress straight away and wait their turn, so the UI shows its usual progress
+# bar and its existing polling carries it through to completion.
+MAX_CONCURRENT_ANALYSES = ENGINE_POOL_SIZE
+_analysis_slots = asyncio.Semaphore(MAX_CONCURRENT_ANALYSES)
 
 # Stand-in "gap to the next-best move" when the position has exactly one legal
 # move: there is no alternative, so the played move is trivially the only one.
@@ -52,18 +69,29 @@ async def start_analysis(
     so a double click cannot spawn two concurrent analyses of the same game. A
     stale flag from a previous process cannot exist, because the set is
     in-memory.
+
+    At most MAX_CONCURRENT_ANALYSES games are analysed at a time; a run started
+    beyond that waits its turn inside the background task, so this function
+    still returns immediately and the game still reports as "running".
     """
     async with _in_progress_lock:
         if game_id in _in_progress:
             return False
         _in_progress.add(game_id)
 
-    if force:
-        # Wipe the cached result before the new run so the UI immediately shows
-        # a fresh 0% rather than the previous game's numbers.
-        _clear_cached_analysis(game_id)
-
-    asyncio.create_task(_run(game_id, stockfish_path, depth))
+    # From here the flag is held, so every failure path has to release it or the
+    # game would be permanently unanalysable in this process — the one way the
+    # per-game guard could wedge itself.
+    try:
+        if force:
+            # Wipe the cached result before the new run so the UI immediately
+            # shows a fresh 0% rather than the previous game's numbers.
+            _clear_cached_analysis(game_id)
+        asyncio.create_task(_run(game_id, stockfish_path, depth))
+    except BaseException:
+        async with _in_progress_lock:
+            _in_progress.discard(game_id)
+        raise
     return True
 
 
@@ -140,6 +168,34 @@ def _set_meta(
 
 
 async def _run(game_id: str, stockfish_path: str, depth: int) -> None:
+    """Background entry point: queue for a slot, then analyse.
+
+    The per-game flag is released here, in one place, so it is freed whatever
+    happens inside — including cancellation at shutdown while still queued.
+    """
+    try:
+        # Mark it running BEFORE waiting for a slot, so a queued game shows the
+        # usual progress bar instead of looking unanalysed.
+        _mark_running(game_id, depth)
+        async with _analysis_slots:
+            await _analyse(game_id, stockfish_path, depth)
+    finally:
+        async with _in_progress_lock:
+            _in_progress.discard(game_id)
+
+
+def _mark_running(game_id: str, depth: int) -> None:
+    """Flip the stored status to running/0% in its own short session."""
+    session = AppSession()
+    try:
+        _set_meta(
+            session, game_id, status="running", progress=0.0, depth=depth, error=""
+        )
+    finally:
+        session.close()
+
+
+async def _analyse(game_id: str, stockfish_path: str, depth: int) -> None:
     session = AppSession()
     try:
         game = session.get(Game, game_id)
@@ -234,8 +290,6 @@ async def _run(game_id: str, stockfish_path: str, depth: int) -> None:
         _set_meta(session, game_id, status="done", progress=1.0)
     finally:
         session.close()
-        async with _in_progress_lock:
-            _in_progress.discard(game_id)
 
 
 def _second_best_gap(probe: EvalResult, white_to_move: bool) -> int:

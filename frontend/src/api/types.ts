@@ -26,12 +26,23 @@ export interface GameSummary {
   user_accuracy: number | null;
 }
 
+export interface ImportFailure {
+  /** "2024/06" */
+  archive: string;
+  error: string;
+}
+
 export interface ImportResponse {
   username: string;
+  /** The month imported, or the newest one of a multi-month run. */
   archive: string;
   imported: number;
   total: number;
   games: GameSummary[];
+  /** Months successfully imported, newest first. */
+  archives: string[];
+  /** Months that failed; the rest of the run still imported. */
+  failed: ImportFailure[];
 }
 
 export type Classification =

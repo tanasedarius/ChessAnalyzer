@@ -11,6 +11,16 @@ class ImportRequest(BaseModel):
     username: str
     year: int | None = None
     month: int | None = None
+    # When set (and > 1), import the most recent N month archives instead of a
+    # single month. `year`/`month` are ignored in that case.
+    months: int | None = None
+
+
+class ImportFailure(BaseModel):
+    """One month that could not be imported, in a multi-month run."""
+
+    archive: str  # "2024/06"
+    error: str
 
 
 class ArchiveInfo(BaseModel):
@@ -41,10 +51,16 @@ class GameSummary(BaseModel):
 
 class ImportResponse(BaseModel):
     username: str
+    # The month imported, or the newest one in a multi-month run.
     archive: str
     imported: int
     total: int
     games: list[GameSummary]
+    # Months successfully imported, newest first. One entry for a single month.
+    archives: list[str] = []
+    # Months that failed, so a partial import can say exactly what is missing
+    # instead of throwing the whole run away.
+    failed: list[ImportFailure] = []
 
 
 # --------------------------------------------------------------------------- #

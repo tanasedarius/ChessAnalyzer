@@ -64,10 +64,16 @@ export const api = {
   // Games
   archives: (username: string) =>
     request<ArchiveInfo[]>(`/api/archives?username=${encodeURIComponent(username)}`),
-  importGames: (username: string, year?: number, month?: number) =>
+  /** Import one month, or — with `months` — the most recent N months. */
+  importGames: (
+    username: string,
+    year?: number,
+    month?: number,
+    months?: number,
+  ) =>
     request<ImportResponse>('/api/import', {
       method: 'POST',
-      body: JSON.stringify({ username, year, month }),
+      body: JSON.stringify({ username, year, month, months }),
     }),
   listGames: (username: string, archive?: string) => {
     const q = new URLSearchParams({ username });

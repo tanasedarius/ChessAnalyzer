@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
-import type { GameSummary } from '../api/types';
+import type { GameSummary, ImportFailure } from '../api/types';
 import { useSettings } from '../context/SettingsContext';
 import { useSession } from '../context/SessionContext';
 import { Spinner } from '../components/Spinner';
+
+/** How many months the "Import recent" button pulls. */
+const RECENT_MONTHS = 3;
+
+type ResultFilter = '' | 'win' | 'loss' | 'draw';
+type StatusFilter = '' | 'analyzed' | 'unanalyzed';
 
 function resultClass(r: GameSummary['user_result']): string {
   return r === 'win' ? 'result-win' : r === 'loss' ? 'result-loss' : 'result-draw';
@@ -33,7 +39,16 @@ export function GamesPage() {
 
   // Transient per-visit state stays local.
   const [loading, setLoading] = useState(false);
+  const [loadingLabel, setLoadingLabel] = useState('Loading');
   const [error, setError] = useState<string | null>(null);
+  // Months that failed inside a multi-month import, so a partial result can say
+  // what is missing instead of looking complete.
+  const [failedMonths, setFailedMonths] = useState<ImportFailure[]>([]);
+
+  // Filters run over the games already loaded — no refetching.
+  const [resultFilter, setResultFilter] = useState<ResultFilter>('');
+  const [timeClassFilter, setTimeClassFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
 
   const setUsername = useCallback(
     (value: string) => patchBrowse({ username: value }),
@@ -48,13 +63,24 @@ export function GamesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings?.default_username]);
 
-  const loadMonth = useCallback(
-    async (user: string, year?: number, month?: number) => {
+  const load = useCallback(
+    async (
+      user: string,
+      opts: { year?: number; month?: number; months?: number; label: string },
+    ) => {
       setLoading(true);
+      setLoadingLabel(opts.label);
       setError(null);
+      setFailedMonths([]);
       try {
-        const resp = await api.importGames(user, year, month);
+        const resp = await api.importGames(
+          user,
+          opts.year,
+          opts.month,
+          opts.months,
+        );
         patchBrowse({ games: resp.games, selectedArchive: resp.archive });
+        setFailedMonths(resp.failed ?? []);
         // Make sure the archive list is populated for paging.
         if (archives.length === 0) {
           try {
@@ -73,19 +99,66 @@ export function GamesPage() {
     [archives.length, patchBrowse],
   );
 
-  const onImport = async () => {
+  const requireUsername = (): string | null => {
     const user = username.trim();
     if (!user) {
       setError('Enter a chess.com username.');
-      return;
+      return null;
     }
+    return user;
+  };
+
+  const onImportLatest = async () => {
+    const user = requireUsername();
+    if (!user) return;
     patchBrowse({ archives: [] });
-    await loadMonth(user);
+    await load(user, { label: 'Importing' });
+  };
+
+  const onImportRecent = async () => {
+    const user = requireUsername();
+    if (!user) return;
+    patchBrowse({ archives: [] });
+    await load(user, {
+      months: RECENT_MONTHS,
+      label: `Importing ${RECENT_MONTHS} months`,
+    });
   };
 
   const onPickArchive = async (label: string) => {
+    const user = username.trim();
+    if (!user) return;
     const [y, m] = label.split('-').map(Number);
-    await loadMonth(username.trim(), y, m);
+    await load(user, { year: y, month: m, label: 'Loading' });
+  };
+
+  // Time classes actually present, so the filter never offers an empty option.
+  const timeClasses = useMemo(
+    () => [...new Set(games.map((g) => g.time_class).filter(Boolean))].sort(),
+    [games],
+  );
+
+  const filtered = useMemo(
+    () =>
+      games.filter((g) => {
+        if (resultFilter && g.user_result !== resultFilter) return false;
+        if (timeClassFilter && g.time_class !== timeClassFilter) return false;
+        if (statusFilter === 'analyzed' && g.analysis_status !== 'done') {
+          return false;
+        }
+        if (statusFilter === 'unanalyzed' && g.analysis_status === 'done') {
+          return false;
+        }
+        return true;
+      }),
+    [games, resultFilter, timeClassFilter, statusFilter],
+  );
+
+  const filtersActive = !!(resultFilter || timeClassFilter || statusFilter);
+  const clearFilters = () => {
+    setResultFilter('');
+    setTimeClassFilter('');
+    setStatusFilter('');
   };
 
   return (
@@ -96,11 +169,19 @@ export function GamesPage() {
           placeholder="chess.com username"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && onImport()}
+          onKeyDown={(e) => e.key === 'Enter' && onImportLatest()}
           style={{ minWidth: 220 }}
         />
-        <button className="btn" onClick={onImport} disabled={loading}>
-          {loading ? <Spinner label="Loading" /> : 'Import latest month'}
+        <button className="btn" onClick={onImportLatest} disabled={loading}>
+          {loading ? <Spinner label={loadingLabel} /> : 'Import latest month'}
+        </button>
+        <button
+          className="btn secondary"
+          onClick={onImportRecent}
+          disabled={loading}
+          title={`Import the most recent ${RECENT_MONTHS} months, one request at a time`}
+        >
+          Import recent ({RECENT_MONTHS} months)
         </button>
         {archives.length > 0 && (
           <select
@@ -119,56 +200,146 @@ export function GamesPage() {
 
       {error && <div className="error">{error}</div>}
 
-      {games.length > 0 && (
-        <div className="card">
-          <table className="games-table">
-            <thead>
-              <tr>
-                <th>Result</th>
-                <th>Opponent</th>
-                <th>Color</th>
-                <th>Opening</th>
-                <th>Time</th>
-                <th>Date</th>
-                <th>Accuracy</th>
-              </tr>
-            </thead>
-            <tbody>
-              {games.map((g) => (
-                <tr key={g.id} onClick={() => navigate(`/game/${g.id}`)}>
-                  <td>
-                    <span className={`result-pill ${resultClass(g.user_result)}`}>
-                      {resultLetter(g.user_result)}
-                    </span>
-                  </td>
-                  <td>
-                    {opponentOf(g)}{' '}
-                    <span className="muted">
-                      ({g.user_color === 'white' ? g.black_rating : g.white_rating})
-                    </span>
-                  </td>
-                  <td className="muted">{g.user_color}</td>
-                  <td>{g.opening_name || g.eco || '—'}</td>
-                  <td className="muted">{g.time_class}</td>
-                  <td className="muted">{formatDate(g.end_time)}</td>
-                  <td>
-                    {g.user_accuracy != null ? (
-                      `${g.user_accuracy.toFixed(1)}%`
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/* A multi-month import that partly succeeded says exactly what is
+          missing, rather than silently looking complete. */}
+      {failedMonths.length > 0 && (
+        <div className="warn-box">
+          Imported what was available. These months could not be fetched:{' '}
+          {failedMonths.map((f) => f.archive).join(', ')}.
+          <span className="muted"> ({failedMonths[0].error})</span>
         </div>
       )}
 
+      {loading && games.length === 0 && (
+        <div className="card">
+          <Spinner label={`${loadingLabel}…`} />
+        </div>
+      )}
+
+      {games.length > 0 && (
+        <>
+          <div className="filter-row">
+            <label>
+              <span className="muted">Result</span>
+              <select
+                value={resultFilter}
+                onChange={(e) => setResultFilter(e.target.value as ResultFilter)}
+              >
+                <option value="">All</option>
+                <option value="win">Wins</option>
+                <option value="loss">Losses</option>
+                <option value="draw">Draws</option>
+              </select>
+            </label>
+            <label>
+              <span className="muted">Time</span>
+              <select
+                value={timeClassFilter}
+                onChange={(e) => setTimeClassFilter(e.target.value)}
+              >
+                <option value="">All</option>
+                {timeClasses.map((tc) => (
+                  <option key={tc} value={tc}>
+                    {tc}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="muted">Analysis</span>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+              >
+                <option value="">All</option>
+                <option value="analyzed">Analyzed</option>
+                <option value="unanalyzed">Not analyzed</option>
+              </select>
+            </label>
+            <span className="muted">
+              {filtered.length} of {games.length} games
+            </span>
+            {filtersActive && (
+              <button className="btn secondary btn-compact" onClick={clearFilters}>
+                Clear filters
+              </button>
+            )}
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="card">
+              <p className="muted" style={{ margin: 0 }}>
+                No games match these filters.
+              </p>
+              <button
+                className="btn secondary"
+                style={{ marginTop: 10 }}
+                onClick={clearFilters}
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : (
+            <div className="card">
+              <table className="games-table">
+                <thead>
+                  <tr>
+                    <th>Result</th>
+                    <th>Opponent</th>
+                    <th>Color</th>
+                    <th>Opening</th>
+                    <th>Time</th>
+                    <th>Date</th>
+                    <th>Accuracy</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((g) => (
+                    <tr key={g.id} onClick={() => navigate(`/game/${g.id}`)}>
+                      <td>
+                        <span className={`result-pill ${resultClass(g.user_result)}`}>
+                          {resultLetter(g.user_result)}
+                        </span>
+                      </td>
+                      <td>
+                        {opponentOf(g)}{' '}
+                        <span className="muted">
+                          (
+                          {g.user_color === 'white'
+                            ? g.black_rating
+                            : g.white_rating}
+                          )
+                        </span>
+                      </td>
+                      <td className="muted">{g.user_color}</td>
+                      <td>{g.opening_name || g.eco || '—'}</td>
+                      <td className="muted">{g.time_class}</td>
+                      <td className="muted">{formatDate(g.end_time)}</td>
+                      <td>
+                        {g.user_accuracy != null ? (
+                          `${g.user_accuracy.toFixed(1)}%`
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
       {!loading && games.length === 0 && !error && (
-        <p className="muted">
-          Enter your chess.com username and import a month to get started.
-        </p>
+        <div className="card">
+          <p style={{ marginTop: 0 }}>No games imported yet.</p>
+          <p className="muted" style={{ marginBottom: 0 }}>
+            Enter your chess.com username above, then use{' '}
+            <strong>Import latest month</strong> for the newest month or{' '}
+            <strong>Import recent</strong> for the last {RECENT_MONTHS}.
+          </p>
+        </div>
       )}
     </div>
   );
