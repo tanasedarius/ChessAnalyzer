@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
-import type { GameSummary, ImportFailure } from '../api/types';
+import type { ArchiveInfo, GameSummary, ImportFailure } from '../api/types';
 import { useSettings } from '../context/SettingsContext';
 import { useSession } from '../context/SessionContext';
 import { Spinner } from '../components/Spinner';
@@ -79,16 +79,28 @@ export function GamesPage() {
           opts.month,
           opts.months,
         );
-        patchBrowse({ games: resp.games, selectedArchive: resp.archive });
         setFailedMonths(resp.failed ?? []);
-        // Make sure the archive list is populated for paging.
-        if (archives.length === 0) {
-          try {
-            patchBrowse({ archives: await api.archives(user) });
-          } catch {
-            // Non-fatal: paging just won't be available.
-          }
+
+        // Re-read the archive list on EVERY import, not just when it is empty.
+        // A list cached from an earlier session is missing any month that has
+        // started since — a new year like 2027/01 most visibly — and the month
+        // picker can only offer what is in this list, so a stale one leaves the
+        // newest games unreachable.
+        let refreshed: ArchiveInfo[] | null = null;
+        try {
+          refreshed = await api.archives(user);
+        } catch {
+          // Non-fatal, as before: the picker keeps the list it already had.
         }
+
+        // One patch, so the picker's selection, its options and the games on
+        // screen all come from this same import rather than disagreeing for a
+        // render while the archive list catches up.
+        patchBrowse({
+          games: resp.games,
+          selectedArchive: resp.archive,
+          ...(refreshed ? { archives: refreshed } : {}),
+        });
       } catch (err) {
         setError(err instanceof ApiError ? err.message : String(err));
         patchBrowse({ games: [] });
@@ -96,7 +108,7 @@ export function GamesPage() {
         setLoading(false);
       }
     },
-    [archives.length, patchBrowse],
+    [patchBrowse],
   );
 
   const requireUsername = (): string | null => {
@@ -108,17 +120,30 @@ export function GamesPage() {
     return user;
   };
 
-  const onImportLatest = async () => {
+  /**
+   * Import the newest month and re-read the archive list with it.
+   *
+   * Shared by "Import latest month" and "Refresh" — they are the same
+   * operation, so the only difference is what the spinner says. Note it no
+   * longer clears `archives` first: that only existed to force the old
+   * refetch-when-empty branch, and it made the month picker disappear
+   * mid-load.
+   */
+  const importLatestMonth = async (label: string) => {
     const user = requireUsername();
     if (!user) return;
-    patchBrowse({ archives: [] });
-    await load(user, { label: 'Importing' });
+    await load(user, { label });
   };
+
+  const onImportLatest = () => importLatestMonth('Importing');
+
+  // Pulls a game you finished minutes ago, including into a month that did not
+  // exist the last time this page looked.
+  const onRefresh = () => importLatestMonth('Refreshing');
 
   const onImportRecent = async () => {
     const user = requireUsername();
     if (!user) return;
-    patchBrowse({ archives: [] });
     await load(user, {
       months: RECENT_MONTHS,
       label: `Importing ${RECENT_MONTHS} months`,
@@ -161,6 +186,10 @@ export function GamesPage() {
     setStatusFilter('');
   };
 
+  // Which control owns the spinner: Refresh runs the same load as Import, so
+  // the label is what tells them apart.
+  const refreshing = loading && loadingLabel === 'Refreshing';
+
   return (
     <div>
       <h2>Game History</h2>
@@ -173,7 +202,11 @@ export function GamesPage() {
           style={{ minWidth: 220 }}
         />
         <button className="btn" onClick={onImportLatest} disabled={loading}>
-          {loading ? <Spinner label={loadingLabel} /> : 'Import latest month'}
+          {loading && !refreshing ? (
+            <Spinner label={loadingLabel} />
+          ) : (
+            'Import latest month'
+          )}
         </button>
         <button
           className="btn secondary"
@@ -182,6 +215,15 @@ export function GamesPage() {
           title={`Import the most recent ${RECENT_MONTHS} months, one request at a time`}
         >
           Import recent ({RECENT_MONTHS} months)
+        </button>
+        <button
+          className="btn secondary"
+          onClick={onRefresh}
+          disabled={loading || !username.trim()}
+          title="Check chess.com for new months and re-import the newest one"
+          aria-label="Refresh games and months"
+        >
+          {refreshing ? <Spinner label="Refreshing" /> : '↻ Refresh'}
         </button>
         {archives.length > 0 && (
           <select
