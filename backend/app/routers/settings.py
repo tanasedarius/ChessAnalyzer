@@ -32,6 +32,7 @@ def get_settings_dto(session: Session = Depends(get_app_session)) -> SettingsDTO
         puzzle_max_rating=hi,
         app_theme=cfg.resolve_app_theme(session),
         board_theme=cfg.resolve_board_theme(session),
+        piece_set=cfg.resolve_piece_set(session),
         show_coordinates=cfg.resolve_show_coordinates(session),
         animation_ms=cfg.resolve_animation_ms(session),
         sound_enabled=cfg.resolve_sound_enabled(session),
@@ -70,6 +71,8 @@ def update_settings(
         cfg.set_value(session, cfg.APP_THEME, body.app_theme.strip())
     if body.board_theme is not None:
         cfg.set_value(session, cfg.BOARD_THEME, body.board_theme.strip())
+    if body.piece_set is not None:
+        cfg.set_value(session, cfg.PIECE_SET, body.piece_set.strip())
     if body.show_coordinates is not None:
         cfg.set_value(session, cfg.SHOW_COORDINATES, _flag(body.show_coordinates))
     if body.animation_ms is not None:

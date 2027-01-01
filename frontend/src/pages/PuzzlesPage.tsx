@@ -532,6 +532,7 @@ export function PuzzlesPage() {
               customDarkSquareStyle={board.darkSquare}
               animationDuration={board.animationMs}
               showBoardNotation={board.showCoordinates}
+              customPieces={board.customPieces}
             />
           )}
 

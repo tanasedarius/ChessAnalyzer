@@ -24,6 +24,7 @@ PUZZLE_MAX_RATING = "puzzle_max_rating"
 # behaviour before these keys existed, so an unset key changes nothing.
 APP_THEME = "app_theme"
 BOARD_THEME = "board_theme"
+PIECE_SET = "piece_set"
 SOUND_ENABLED = "sound_enabled"
 SOUND_VOLUME = "sound_volume"
 BEST_MOVE_ARROW = "best_move_arrow"
@@ -35,6 +36,7 @@ PUZZLE_CATEGORIES = "puzzle_categories"
 
 DEFAULT_APP_THEME = "dark"
 DEFAULT_BOARD_THEME = "green"
+DEFAULT_PIECE_SET = "default"
 DEFAULT_SOUND_VOLUME = 40
 DEFAULT_ANIMATION_MS = 220
 DEFAULT_EXPLORE_DEPTH = 12
@@ -130,6 +132,10 @@ def resolve_app_theme(session: Session) -> str:
 
 def resolve_board_theme(session: Session) -> str:
     return _get(session, BOARD_THEME) or DEFAULT_BOARD_THEME
+
+
+def resolve_piece_set(session: Session) -> str:
+    return _get(session, PIECE_SET) or DEFAULT_PIECE_SET
 
 
 def resolve_sound_enabled(session: Session) -> bool:

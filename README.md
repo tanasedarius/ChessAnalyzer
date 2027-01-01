@@ -306,7 +306,42 @@ scripts/     import_puzzles.py (one-time, re-runnable puzzle import)
 data/        puzzles.db (committed) + app.db (created on first run, gitignored)
 ```
 
-## 11. Troubleshooting
+---
+
+## 11. Credits & asset licenses
+
+The app's own code aside, these bundled assets are third-party work, used under
+the licenses below. **None of chess.com's assets (artwork, icons or audio) are
+used anywhere in this project.**
+
+### Chess piece sets
+Selectable under *Settings → Appearance → Piece set*. Files live in
+`frontend/src/assets/pieces/<set>/`.
+
+| Set | Author | License | Source |
+| --- | --- | --- | --- |
+| Default | react-chessboard | [MIT](https://github.com/Clariity/react-chessboard/blob/main/LICENSE) | Built into the library |
+| Cburnett | Colin M.L. Burnett | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) |
+| Chessnut | Alexis Luengas | [Apache-2.0](https://github.com/LexLuengas/chessnut-pieces/blob/master/LICENSE.txt) | [chessnut-pieces](https://github.com/LexLuengas/chessnut-pieces) |
+| Fantasy | Maurizio Monge | [MIT](https://github.com/maurimo/chess-art/blob/main/LICENSE) | [chess-art](https://github.com/maurimo/chess-art) |
+
+The Cburnett SVGs were modified only by adding a `viewBox` and removing the
+fixed pixel size, so they scale to any board size. CC BY-SA 3.0 permits
+modification with attribution; no other change was made.
+
+### Puzzles
+Positions come from the [Lichess puzzle database](https://database.lichess.org/#puzzles),
+released under **CC0** (public domain).
+
+### Sound
+No audio files are shipped. Every effect is synthesised at runtime with the Web
+Audio API (`frontend/src/audio/sounds.ts`).
+
+### Move classification icons
+Drawn from scratch for this project (`frontend/src/components/ClassificationIcon.tsx`).
+They echo chess.com's colour language but contain none of its artwork.
+
+## 12. Troubleshooting
 
 - **"Stockfish binary not found"** — install it (`sudo pacman -S stockfish`) or
   set the correct path in Settings; use the Test connection button.

@@ -106,6 +106,13 @@ class GameAnalysisMeta(Base):
     black_counts: Mapped[str] = mapped_column(Text, default="{}")
     turning_point: Mapped[str] = mapped_column(Text, default="null")  # JSON
 
+    # Per-phase accuracy/ACPL/estimated strength, keyed by phase name. JSON for
+    # the same reason as the counts above: the phase set is a tuning decision,
+    # not something worth a column each. Added after the original schema, so
+    # `_migrate_app_schema` backfills them on existing databases.
+    white_phases: Mapped[str] = mapped_column(Text, default="{}")
+    black_phases: Mapped[str] = mapped_column(Text, default="{}")
+
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow)
 
     game: Mapped[Game] = relationship(back_populates="analysis")

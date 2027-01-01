@@ -72,10 +72,22 @@ export interface TurningPoint {
   swing: number;
 }
 
+/** Accuracy and a rough strength estimate for one phase of the game. */
+export interface PhaseStats {
+  moves: number;
+  accuracy: number;
+  acpl: number;
+  /** null when the phase had too few moves to estimate from. */
+  estimated: number | null;
+}
+
 export interface PlayerStats {
   accuracy: number;
   acpl: number;
   counts: Record<string, number>;
+  /** Keyed "opening" | "middlegame" | "endgame". Empty for analyses cached
+   *  before this existed — re-analyse the game to populate it. */
+  phases: Record<string, PhaseStats>;
 }
 
 export type AnalysisStatusKind = 'none' | 'running' | 'done' | 'error';
@@ -185,6 +197,7 @@ export interface SettingsDTO {
   // Appearance
   app_theme: string;
   board_theme: string;
+  piece_set: string;
   show_coordinates: boolean;
   animation_ms: number;
 
@@ -212,6 +225,7 @@ export interface SettingsUpdate {
 
   app_theme?: string;
   board_theme?: string;
+  piece_set?: string;
   show_coordinates?: boolean;
   animation_ms?: number;
 

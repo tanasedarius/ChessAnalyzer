@@ -359,6 +359,42 @@ def _build_move_row(
     )
 
 
+def _phase_breakdown(
+    per_phase_accs: dict[str, list[float]], per_phase_cpls: dict[str, list[int]]
+) -> dict[str, dict[str, float | int | None]]:
+    """Summarise one player's accuracy/ACPL/estimated strength by phase.
+
+    Phase accuracy is the PLAIN MEAN of the per-move accuracies, unlike the
+    whole-game figure which uses the volatility-weighted + harmonic blend. A
+    phase can be a handful of moves, and the harmonic term is dominated by its
+    smallest value, so on small samples it swings wildly and would read as
+    noise. The whole-game number is unchanged.
+    """
+    out: dict[str, dict[str, float | int | None]] = {}
+    for phase in clf.PHASES:
+        accs = per_phase_accs[phase]
+        cpls = per_phase_cpls[phase]
+        moves = len(accs)
+        if moves == 0:
+            out[phase] = {
+                "moves": 0, "accuracy": 0.0, "acpl": 0.0, "estimated": None
+            }
+            continue
+        accuracy = sum(accs) / moves
+        out[phase] = {
+            "moves": moves,
+            "accuracy": round(accuracy, 1),
+            "acpl": round(sum(cpls) / len(cpls), 1) if cpls else 0.0,
+            # Too thin a sample to claim anything — the UI shows "—".
+            "estimated": (
+                clf.estimated_strength(accuracy)
+                if moves >= clf.MIN_MOVES_PER_PHASE
+                else None
+            ),
+        }
+    return out
+
+
 def _finalise_summary(
     session, game: Game, rows: list[MoveAnalysis], depth: int
 ) -> None:
@@ -374,6 +410,16 @@ def _finalise_summary(
     white_wps: list[float] = []
     black_wps: list[float] = []
 
+    # Same per-move accuracies and losses, split by game phase.
+    phase_accs: dict[str, dict[str, list[float]]] = {
+        "white": {p: [] for p in clf.PHASES},
+        "black": {p: [] for p in clf.PHASES},
+    }
+    phase_cpls: dict[str, dict[str, list[int]]] = {
+        "white": {p: [] for p in clf.PHASES},
+        "black": {p: [] for p in clf.PHASES},
+    }
+
     biggest_swing = -1
     turning: dict | None = None
 
@@ -388,16 +434,27 @@ def _finalise_summary(
         )
         acc = clf.accuracy_from_win_prob_loss(wp_before, wp_after)
 
+        # Phase comes from the position the move was played FROM. Rebuilt from
+        # the stored FEN so the analysis loop itself stays untouched.
+        try:
+            phase = clf.detect_phase(chess.Board(r.fen_before), r.ply)
+        except ValueError:
+            phase = clf.PHASE_MIDDLEGAME
+
         if white_pov:
             white_accs.append(acc)
             white_cpls.append(r.cpl)
             white_wps.append(wp_before * 100.0)
             white_counts[r.classification] = white_counts.get(r.classification, 0) + 1
+            phase_accs["white"][phase].append(acc)
+            phase_cpls["white"][phase].append(r.cpl)
         else:
             black_accs.append(acc)
             black_cpls.append(r.cpl)
             black_wps.append(wp_before * 100.0)
             black_counts[r.classification] = black_counts.get(r.classification, 0) + 1
+            phase_accs["black"][phase].append(acc)
+            phase_cpls["black"][phase].append(r.cpl)
 
         # Turning point: largest absolute swing in White-POV eval across a move.
         swing = abs(r.eval_after - r.eval_before)
@@ -422,6 +479,12 @@ def _finalise_summary(
     meta.black_acpl = round(sum(black_cpls) / len(black_cpls), 1) if black_cpls else 0.0
     meta.white_counts = json.dumps(white_counts)
     meta.black_counts = json.dumps(black_counts)
+    meta.white_phases = json.dumps(
+        _phase_breakdown(phase_accs["white"], phase_cpls["white"])
+    )
+    meta.black_phases = json.dumps(
+        _phase_breakdown(phase_accs["black"], phase_cpls["black"])
+    )
     meta.turning_point = json.dumps(turning)
     meta.depth = depth
     session.commit()

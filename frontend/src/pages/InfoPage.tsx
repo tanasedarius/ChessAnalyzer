@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { CLASS_ORDER, CLASS_STYLES } from '../chess/classification';
 import { BOARD_THEMES } from '../chess/boardTheme';
+import { availablePieceSets, PIECE_SETS } from '../chess/pieceSets';
 import { ClassificationIcon } from '../components/ClassificationIcon';
 
 // Reference page for everything the app does. Kept as a real guide rather than
@@ -122,6 +123,45 @@ export function InfoPage() {
           The coloured dots on the eval graph use these same colours, so a teal
           or blue dot is a standout move and a yellow/orange/red one is an error.
           Book moves are not dotted — they would cover most of the opening.
+        </p>
+      </Section>
+
+      <Section title="Estimated strength by phase">
+        <p>
+          The summary panel breaks each player's game into{' '}
+          <strong>Opening</strong>, <strong>Middlegame</strong> and{' '}
+          <strong>Endgame</strong>, and shows accuracy plus a rough strength
+          estimate for each.
+        </p>
+        <ul>
+          <li>
+            <strong>Opening</strong> — the first 16 plies, the same window the
+            Book label uses.
+          </li>
+          <li>
+            <strong>Endgame</strong> — once non-pawn material is down to 13
+            points or less for <em>both</em> sides (queen = 9, rook = 5, bishop
+            and knight = 3). Each side starts on 31.
+          </li>
+          <li>
+            <strong>Middlegame</strong> — everything in between.
+          </li>
+          <li>
+            A phase with fewer than 3 moves shows <strong>—</strong> rather than
+            a number.
+          </li>
+        </ul>
+        <p className="muted info-note">
+          <strong>
+            These estimates are a rough approximation, not a rating.
+          </strong>{' '}
+          They map phase accuracy onto an Elo-like scale through fixed anchor
+          points (roughly: 70% ≈ 1100, 80% ≈ 1500, 85% ≈ 1750, 90% ≈ 2050, 96% ≈
+          2500) and are rounded to the nearest 25 so they never imply precision
+          they do not have. One caveat worth knowing: accuracy measures lost win
+          probability, so a phase where the result was already settled can score
+          high even on loose moves — decided endgames in particular tend to read
+          generously.
         </p>
       </Section>
 
@@ -262,8 +302,12 @@ export function InfoPage() {
             with the app.
           </li>
           <li>
-            <strong>Pieces</strong> — one built-in set. A piece-set picker would
-            mean bundling third-party artwork, so it is deliberately left out.
+            <strong>Piece set</strong> —{' '}
+            {availablePieceSets()
+              .map((n) => PIECE_SETS[n]?.label ?? n)
+              .join(', ')}
+            . Only sets with a clearly redistributable license are bundled; see
+            the credits below.
           </li>
           <li>
             <strong>Analysis</strong> — depth, Stockfish path (with a test
@@ -277,6 +321,53 @@ export function InfoPage() {
         <p className="muted">
           Everything is saved in the local database, so it survives a restart.
         </p>
+      </Section>
+
+      <Section title="Credits &amp; asset licenses">
+        <p>
+          <strong>
+            None of chess.com's assets — artwork, icons or audio — are used
+            anywhere in this project.
+          </strong>
+        </p>
+        <p>Bundled piece sets, used under their own licenses:</p>
+        <div className="info-legend">
+          {availablePieceSets().map((name) => {
+            const info = PIECE_SETS[name];
+            if (!info) return null;
+            return (
+              <div key={name} className="info-credit-row">
+                <strong>{info.label}</strong>
+                <span className="muted">{info.author}</span>
+                <a href={info.licenseUrl} target="_blank" rel="noreferrer">
+                  {info.license}
+                </a>
+              </div>
+            );
+          })}
+        </div>
+        <ul>
+          <li>
+            <strong>Puzzles</strong> — the{' '}
+            <a
+              href="https://database.lichess.org/#puzzles"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Lichess puzzle database
+            </a>
+            , released under CC0 (public domain).
+          </li>
+          <li>
+            <strong>Sound</strong> — no audio files ship with the app; every
+            effect is synthesised in the browser with the Web Audio API.
+          </li>
+          <li>
+            <strong>Move classification icons</strong> — drawn from scratch for
+            this project. They echo chess.com's colour language but contain none
+            of its artwork.
+          </li>
+        </ul>
       </Section>
 
       <Section title="How the numbers are estimated">
@@ -299,6 +390,11 @@ export function InfoPage() {
             Accuracy follows the published Lichess-style formula, so it is on a
             comparable scale to Lichess but will not match a chess.com report
             move for move.
+          </li>
+          <li>
+            The per-phase "estimated strength" is a heuristic mapping from
+            accuracy, not a rating or a measurement. Treat it as a very rough
+            orientation only.
           </li>
           <li>
             Your puzzle rating is computed locally with a simplified

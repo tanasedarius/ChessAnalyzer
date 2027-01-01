@@ -5,11 +5,13 @@
 // behaves exactly as before while settings are still loading or unset.
 import { useCallback } from 'react';
 import { playSound, type SoundName } from '../audio/sounds';
+import type { CustomPieces } from 'react-chessboard/dist/chessboard/types';
 import {
   ANIMATION_MS,
   DEFAULT_BOARD_THEME,
   squareStylesFor,
 } from '../chess/boardTheme';
+import { customPiecesFor } from '../chess/pieceSets';
 import { useSettings } from '../context/SettingsContext';
 
 /** Board appearance props shared by the analyzer and the puzzle trainer. */
@@ -18,6 +20,8 @@ export function useBoardPreferences(): {
   darkSquare: { backgroundColor: string };
   animationMs: number;
   showCoordinates: boolean;
+  /** undefined = react-chessboard's built-in pieces. */
+  customPieces: CustomPieces | undefined;
 } {
   const { settings } = useSettings();
   const { light, dark } = squareStylesFor(
@@ -28,6 +32,7 @@ export function useBoardPreferences(): {
     darkSquare: dark,
     animationMs: settings?.animation_ms ?? ANIMATION_MS,
     showCoordinates: settings?.show_coordinates ?? true,
+    customPieces: customPiecesFor(settings?.piece_set),
   };
 }
 

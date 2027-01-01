@@ -604,6 +604,7 @@ export function AnalyzerPage() {
                 customDarkSquareStyle={board.darkSquare}
                 animationDuration={board.animationMs}
                 showBoardNotation={board.showCoordinates}
+                customPieces={board.customPieces}
               />
               {/* Classification badge on the destination square of whichever
                   move produced the position on screen. */}

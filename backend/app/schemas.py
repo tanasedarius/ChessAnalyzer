@@ -75,10 +75,24 @@ class TurningPoint(BaseModel):
     swing: int  # centipawns
 
 
+class PhaseStats(BaseModel):
+    """Accuracy and a rough strength estimate for one phase of the game."""
+
+    moves: int
+    accuracy: float
+    acpl: float
+    # None when the phase had too few moves to say anything (see
+    # classification.MIN_MOVES_PER_PHASE). A ROUGH heuristic, not a rating.
+    estimated: int | None
+
+
 class PlayerStats(BaseModel):
     accuracy: float
     acpl: float
     counts: dict[str, int]
+    # Keyed by phase name: "opening" | "middlegame" | "endgame". Empty for
+    # analyses produced before this field existed.
+    phases: dict[str, PhaseStats] = {}
 
 
 class GameDetail(BaseModel):
@@ -231,6 +245,7 @@ class SettingsDTO(BaseModel):
     # Appearance
     app_theme: str
     board_theme: str
+    piece_set: str
     show_coordinates: bool
     animation_ms: int
 
@@ -258,6 +273,7 @@ class SettingsUpdate(BaseModel):
 
     app_theme: str | None = None
     board_theme: str | None = None
+    piece_set: str | None = None
     show_coordinates: bool | None = None
     animation_ms: int | None = None
 

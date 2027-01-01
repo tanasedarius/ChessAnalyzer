@@ -129,6 +129,128 @@ MISS_MIN_CPL = 150
 # where the per-move accuracy curve bottoms out for a total collapse.
 HARMONIC_ACCURACY_FLOOR = 5.0
 
+# --------------------------------------------------------------------------- #
+# GAME PHASES — tune here.
+# --------------------------------------------------------------------------- #
+PHASE_OPENING = "opening"
+PHASE_MIDDLEGAME = "middlegame"
+PHASE_ENDGAME = "endgame"
+
+PHASES = [PHASE_OPENING, PHASE_MIDDLEGAME, PHASE_ENDGAME]
+
+# A move is "opening" while still inside the book window. Shares the same cut as
+# the Book label so the two notions of "still in the opening" agree.
+OPENING_MAX_PLY = BOOK_MAX_PLY
+
+# Non-pawn material per side, in the usual 9/5/3/3 points, at or below which the
+# position counts as an endgame. 13 is one queen plus a minor, or two rooks plus
+# a minor — the point where king activity starts to matter. Each side starts on
+# 31 (Q9 + 2R10 + 2B6 + 2N6), so this needs substantial trading.
+ENDGAME_NON_PAWN_MATERIAL = 13
+
+# Values used for that count. The king is not material and pawns are excluded by
+# definition — a king-and-pawn position is the endgame regardless of pawn count.
+_PHASE_PIECE_VALUES: dict[chess.PieceType, int] = {
+    chess.KNIGHT: 3,
+    chess.BISHOP: 3,
+    chess.ROOK: 5,
+    chess.QUEEN: 9,
+}
+
+# Below this many moves in a phase the sample is too thin to say anything, so
+# callers report "not enough data" instead of a number.
+MIN_MOVES_PER_PHASE = 3
+
+# --------------------------------------------------------------------------- #
+# ACCURACY -> ESTIMATED STRENGTH — tune here.
+# --------------------------------------------------------------------------- #
+# A ROUGH heuristic, not a rating. Engine accuracy correlates with strength but
+# is heavily confounded by position sharpness, time control and opponent, so
+# this is presented to the user as an approximation everywhere it appears.
+#
+# Implemented as piecewise-linear interpolation between published-ish anchor
+# points rather than a fitted formula: the anchors are legible and individually
+# adjustable, where a curve's constants would not be.
+#
+# Anchors read as "this accuracy over a phase looks roughly like this strength".
+ACCURACY_ELO_ANCHORS: list[tuple[float, int]] = [
+    (50.0, 600),
+    (60.0, 850),
+    (70.0, 1100),
+    (75.0, 1300),
+    (80.0, 1500),
+    (85.0, 1750),
+    (90.0, 2050),
+    (93.0, 2250),
+    (96.0, 2500),
+    (99.0, 2750),
+]
+
+# Clamped to this range: the curve says nothing useful outside it.
+ESTIMATED_ELO_MIN = 400
+ESTIMATED_ELO_MAX = 2900
+
+# Rounded to this granularity, so the output never implies precision it lacks.
+ESTIMATED_ELO_STEP = 25
+
+
+def detect_phase(board: chess.Board, ply: int) -> str:
+    """Which phase the position in front of `board` belongs to.
+
+    The rule, in order:
+      1. still inside the opening book window  -> opening
+      2. non-pawn material down to the endgame threshold on BOTH sides
+         -> endgame
+      3. otherwise                             -> middlegame
+
+    Evaluated per position rather than as a one-way state machine, which keeps
+    it simple and predictable. A position can therefore in principle be labelled
+    endgame and then middlegame again (a promotion restoring material); that is
+    rare and harmless for the per-phase averages this feeds.
+    """
+    if ply <= OPENING_MAX_PLY:
+        return PHASE_OPENING
+
+    white_material = 0
+    black_material = 0
+    for piece in board.piece_map().values():
+        value = _PHASE_PIECE_VALUES.get(piece.piece_type, 0)
+        if piece.color == chess.WHITE:
+            white_material += value
+        else:
+            black_material += value
+
+    if (
+        white_material <= ENDGAME_NON_PAWN_MATERIAL
+        and black_material <= ENDGAME_NON_PAWN_MATERIAL
+    ):
+        return PHASE_ENDGAME
+    return PHASE_MIDDLEGAME
+
+
+def estimated_strength(accuracy: float) -> int:
+    """Map an accuracy percentage to a rough Elo-like estimate.
+
+    Piecewise-linear through ACCURACY_ELO_ANCHORS, clamped and rounded. This is
+    a heuristic for orientation only — see the note on the anchors.
+    """
+    anchors = ACCURACY_ELO_ANCHORS
+    if accuracy <= anchors[0][0]:
+        elo = float(anchors[0][1])
+    elif accuracy >= anchors[-1][0]:
+        elo = float(anchors[-1][1])
+    else:
+        elo = float(anchors[-1][1])
+        for (acc_lo, elo_lo), (acc_hi, elo_hi) in zip(anchors, anchors[1:]):
+            if acc_lo <= accuracy <= acc_hi:
+                span = acc_hi - acc_lo
+                t = 0.0 if span == 0 else (accuracy - acc_lo) / span
+                elo = elo_lo + t * (elo_hi - elo_lo)
+                break
+
+    clamped = max(ESTIMATED_ELO_MIN, min(ESTIMATED_ELO_MAX, elo))
+    return int(round(clamped / ESTIMATED_ELO_STEP) * ESTIMATED_ELO_STEP)
+
 
 def win_prob_from_cp(cp: int) -> float:
     """Map centipawns (mover POV) to win probability in [0, 1].

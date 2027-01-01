@@ -20,6 +20,7 @@ from ..schemas import (
     MateLineRequest,
     MateLineResponse,
     MoveDTO,
+    PhaseStats,
     PlayerStats,
     TurningPoint,
 )
@@ -53,12 +54,25 @@ def _move_dto(m: MoveAnalysis) -> MoveDTO:
     )
 
 
-def _player_stats(accuracy: float, acpl: float, counts_json: str) -> PlayerStats:
+def _player_stats(
+    accuracy: float, acpl: float, counts_json: str, phases_json: str
+) -> PlayerStats:
     try:
         counts = json.loads(counts_json) if counts_json else {}
     except json.JSONDecodeError:
         counts = {}
-    return PlayerStats(accuracy=accuracy, acpl=acpl, counts=counts)
+    # Analyses cached before the per-phase fields existed have an empty blob;
+    # the UI simply omits the section for those until the game is re-analysed.
+    try:
+        raw_phases = json.loads(phases_json) if phases_json else {}
+    except json.JSONDecodeError:
+        raw_phases = {}
+    phases = {
+        name: PhaseStats(**values)
+        for name, values in raw_phases.items()
+        if isinstance(values, dict)
+    }
+    return PlayerStats(accuracy=accuracy, acpl=acpl, counts=counts, phases=phases)
 
 
 @router.get("/games/{game_id}", response_model=GameDetail)
@@ -71,8 +85,14 @@ def get_game(game_id: str, session: Session = Depends(get_app_session)) -> GameD
     white_stats = black_stats = None
     turning: TurningPoint | None = None
     if meta and meta.status == "done":
-        white_stats = _player_stats(meta.white_accuracy, meta.white_acpl, meta.white_counts)
-        black_stats = _player_stats(meta.black_accuracy, meta.black_acpl, meta.black_counts)
+        white_stats = _player_stats(
+            meta.white_accuracy, meta.white_acpl, meta.white_counts,
+            meta.white_phases,
+        )
+        black_stats = _player_stats(
+            meta.black_accuracy, meta.black_acpl, meta.black_counts,
+            meta.black_phases,
+        )
         try:
             tp = json.loads(meta.turning_point) if meta.turning_point else None
         except json.JSONDecodeError:

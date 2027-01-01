@@ -4,6 +4,11 @@ import { api, ApiError } from '../api/client';
 import type { ConnectionTest, SettingsUpdate } from '../api/types';
 import { useSettings } from '../context/SettingsContext';
 import { BOARD_STYLE, BOARD_THEMES, squareStylesFor } from '../chess/boardTheme';
+import {
+  availablePieceSets,
+  customPiecesFor,
+  PIECE_SETS,
+} from '../chess/pieceSets';
 import { playSound } from '../audio/sounds';
 import { Spinner } from '../components/Spinner';
 
@@ -338,6 +343,36 @@ export function SettingsPage() {
               </div>
 
               <div className="field">
+                <label htmlFor="set-piece-set">Piece set</label>
+                <select
+                  id="set-piece-set"
+                  value={settings.piece_set}
+                  onChange={(e) => void applyPatch({ piece_set: e.target.value })}
+                >
+                  {availablePieceSets().map((name) => (
+                    <option key={name} value={name}>
+                      {PIECE_SETS[name]?.label ?? name}
+                    </option>
+                  ))}
+                </select>
+                <span className="hint">
+                  {(() => {
+                    const info = PIECE_SETS[settings.piece_set];
+                    if (!info) return 'Shown on every board.';
+                    return (
+                      <>
+                        {info.author} ·{' '}
+                        <a href={info.licenseUrl} target="_blank" rel="noreferrer">
+                          {info.license}
+                        </a>
+                        . Bundled with the app; see Info for full credits.
+                      </>
+                    );
+                  })()}
+                </span>
+              </div>
+
+              <div className="field">
                 <label>
                   <input
                     type="checkbox"
@@ -385,6 +420,7 @@ export function SettingsPage() {
                 customLightSquareStyle={preview.light}
                 customDarkSquareStyle={preview.dark}
                 showBoardNotation={settings.show_coordinates}
+                customPieces={customPiecesFor(settings.piece_set)}
               />
             </div>
           </div>
