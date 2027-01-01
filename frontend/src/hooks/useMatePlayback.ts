@@ -5,7 +5,7 @@ import { soundForSan } from '../audio/sounds';
 import type { SoundName } from '../audio/sounds';
 
 /** How long to linger on each move when the mate line auto-advances. */
-const MATE_STEP_MS = 900;
+const MATE_STEP_MS = 850;
 
 /** A forced mating line being stepped through on the board. */
 export interface MatePlayback {

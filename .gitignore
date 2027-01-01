@@ -30,3 +30,6 @@ data/app.db-shm
 # Lichess raw download (large, not committed)
 scripts/lichess_db_puzzle.csv
 scripts/lichess_db_puzzle.csv.zst
+
+# Review scratch output
+semantic-review/
