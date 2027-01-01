@@ -149,6 +149,25 @@ uvicorn app.main:app --reload
 - Health check: `curl http://localhost:8000/api/health` → `{"status":"ok"}`.
 - API docs (FastAPI): http://localhost:8000/docs
 
+### Running tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt    # pytest; NOT needed to run the app
+python -m pytest
+```
+
+The suite covers the correctness-critical math: move classification (the label
+ladder, the Book window, the Brilliant/Great gates, and that a White blunder and
+a mirrored Black blunder classify identically), the accuracy formulas, phase
+detection, the accuracy → estimated-strength curve, and the mate-score
+encoding.
+
+It is deliberately **offline and engine-free** — every position is built with
+python-chess and the scoring functions are called directly, so no Stockfish
+binary and no network are needed. Run it before and after changing anything in
+`app/services/classification.py` or `app/services/engine.py`.
+
 ---
 
 ## 4. Frontend

@@ -1,0 +1,10 @@
+# Development-only dependencies. NOT needed to run the app — keep the runtime
+# requirements.txt free of these so the Docker image and a plain install stay
+# minimal.
+#
+#   pip install -r requirements.txt -r requirements-dev.txt
+#
+# The suite is deliberately offline and engine-free: it exercises the pure
+# scoring/classification math with python-chess boards only, so it needs no
+# Stockfish binary and makes no network calls.
+pytest==8.3.4
