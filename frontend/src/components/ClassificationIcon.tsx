@@ -127,7 +127,17 @@ export function ClassificationIcon({
       style={{ display: 'block', flex: 'none' }}
     >
       {title !== undefined && <title>{title || style.label}</title>}
-      <circle cx={12} cy={12} r={11} fill={style.color} />
+      {/* The ring keeps the pale fills (Good, Excellent) from bleeding into a
+          light theme's white cards. Its colour is a theme token, so each theme
+          decides how pronounced the edge needs to be. */}
+      <circle
+        cx={12}
+        cy={12}
+        r={11}
+        fill={style.color}
+        stroke="var(--badge-ring)"
+        strokeWidth={1}
+      />
       <GlyphShape glyph={glyph} fg={style.text} />
     </svg>
   );

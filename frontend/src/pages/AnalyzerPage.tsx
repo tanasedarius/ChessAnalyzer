@@ -628,6 +628,10 @@ export function AnalyzerPage() {
 
   const currentStyle = classStyle(currentMove?.classification ?? '');
 
+  // The eval bar is a shared display preference, so the same toggle governs
+  // this board and the puzzle board.
+  const showEvalBar = analyzerPrefs.evalBar;
+
   // "Best move" suggestion arrow, chess.com-style.
   //  * Mainline: the engine's best move from the position BEFORE the move at
   //    this ply — i.e. "you played X, the best move was Y". Suppressed when the
@@ -690,10 +694,10 @@ export function AnalyzerPage() {
       {error && <div className="error">{error}</div>}
 
       <div className="analyzer">
-        <div className="board-column">
+        <div className={`board-column${showEvalBar ? '' : ' no-eval-bar'}`}>
           {/* Bar + board only: keeps the bar's height equal to the board's. */}
           <div className="board-row">
-            <EvalBar cp={barEval} flipped={flipped} />
+            {showEvalBar && <EvalBar cp={barEval} flipped={flipped} />}
             <div className="board-wrap" style={{ position: 'relative' }}>
               <Chessboard
                 position={boardFen}

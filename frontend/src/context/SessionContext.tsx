@@ -46,6 +46,8 @@ export interface AnalyzerPrefs {
   bestArrow: boolean;
   secondBestArrow: boolean;
   moveTypeIcon: boolean;
+  /** Vertical eval bar beside the board, on both the analyzer and puzzles. */
+  evalBar: boolean;
   /** Delay between moves during whole-game auto-play, in ms. */
   autoPlayMs: number;
   /**
@@ -60,6 +62,7 @@ export const DEFAULT_ANALYZER_PREFS: AnalyzerPrefs = {
   bestArrow: true,
   secondBestArrow: false,
   moveTypeIcon: true,
+  evalBar: true,
   autoPlayMs: 900,
   seededFromSettings: false,
 };

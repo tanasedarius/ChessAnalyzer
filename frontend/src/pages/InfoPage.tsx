@@ -287,7 +287,9 @@ export function InfoPage() {
       <Section title="Settings &amp; customization">
         <ul>
           <li>
-            <strong>Appearance</strong> — app theme (Dark, Midnight, Slate) and{' '}
+            <strong>Appearance</strong> — 10 app themes, dark (Dark, Midnight,
+            Slate, Dark+, Monokai, Dracula, Nord, Solarized Dark) and light
+            (Light+, Solarized Light), plus{' '}
             {Object.keys(BOARD_THEMES).length} board themes (
             {Object.values(BOARD_THEMES)
               .map((t) => t.label)

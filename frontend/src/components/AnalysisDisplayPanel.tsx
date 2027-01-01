@@ -99,6 +99,15 @@ export function AnalysisDisplayPanel({
         Move-type icon on the board
       </label>
 
+      <label className="analysis-opt">
+        <input
+          type="checkbox"
+          checked={analyzerPrefs.evalBar}
+          onChange={(e) => patchAnalyzerPrefs({ evalBar: e.target.checked })}
+        />
+        Eval bar beside the board
+      </label>
+
       <div className="field">
         <label htmlFor={`${idPrefix}-explore-depth`}>
           Explore engine depth ({exploreDepth})

@@ -16,6 +16,7 @@ import { useSession } from '../context/SessionContext';
 import { soundForSan } from '../audio/sounds';
 import { formatEval } from '../chess/eval';
 import { ClassificationIcon, ICON_SIZE } from '../components/ClassificationIcon';
+import { EvalBar } from '../components/EvalBar';
 import { MoveBadgeOverlay } from '../components/MoveBadgeOverlay';
 import { AnalysisDisplayPanel } from '../components/AnalysisDisplayPanel';
 import { Spinner } from '../components/Spinner';
@@ -190,6 +191,9 @@ export function PuzzlesPage() {
       setContinuing(false);
       setSolutionEnd(0);
       setContInfo(null);
+      // Also clear the eval so a new puzzle's bar cannot briefly show the
+      // previous position's number.
+      setContEvalCp(0);
       setContThinking(false);
       contSeq.current += 1; // drop any in-flight continuation eval
       setRatingDelta('');
@@ -514,6 +518,13 @@ export function PuzzlesPage() {
     analyzerPrefs,
   );
 
+  // Eval bar: the shared toggle, and free play only, for the same reason as the
+  // arrows — during the scored solve the bar would say whether the tactic works
+  // before the user has found it. `contEvalCp` is held across requests under
+  // the same sequence guard, so the bar holds its last real value instead of
+  // flickering to zero while the engine thinks.
+  const showEvalBar = analyzerPrefs.evalBar && continuing;
+
   return (
     <div>
       <h2>Puzzles</h2>
@@ -546,42 +557,51 @@ export function PuzzlesPage() {
       )}
 
       <div className="puzzle-layout">
-        <div className="board-wrap">
+        <div className={`board-column${showEvalBar ? '' : ' no-eval-bar'}`}>
           {phase === 'loading' && <Spinner label="Loading puzzle…" />}
           {error && phase === 'error' && <div className="error">{error}</div>}
 
           {shown && (
-            <div style={{ position: 'relative' }}>
-              <Chessboard
-                position={shown.fen}
-                boardOrientation={orientation}
-                arePiecesDraggable={canPlay || canContinuePlay}
-                onPieceDrop={onDrop}
-                customSquareStyles={squareStyles}
-                customArrows={boardArrows}
-                customBoardStyle={BOARD_STYLE}
-                customLightSquareStyle={board.lightSquare}
-                customDarkSquareStyle={board.darkSquare}
-                animationDuration={board.animationMs}
-                showBoardNotation={board.showCoordinates}
-                customPieces={board.customPieces}
-              />
-              {/* Classification badge for free-play moves, on the square the
-                  move landed on — the same treatment as the analyzer, under the
-                  same toggle. */}
-              {analyzerPrefs.moveTypeIcon && shown.classification && shown.to && (
-                <MoveBadgeOverlay
-                  square={shown.to}
-                  classification={shown.classification}
-                  flipped={orientation === 'black'}
-                />
+            /* Bar + board share this row, so the bar matches the board's
+               height exactly — the same arrangement the analyzer uses. */
+            <div className="board-row">
+              {showEvalBar && (
+                <EvalBar cp={contEvalCp} flipped={orientation === 'black'} />
               )}
+              <div className="board-wrap" style={{ position: 'relative' }}>
+                <Chessboard
+                  position={shown.fen}
+                  boardOrientation={orientation}
+                  arePiecesDraggable={canPlay || canContinuePlay}
+                  onPieceDrop={onDrop}
+                  customSquareStyles={squareStyles}
+                  customArrows={boardArrows}
+                  customBoardStyle={BOARD_STYLE}
+                  customLightSquareStyle={board.lightSquare}
+                  customDarkSquareStyle={board.darkSquare}
+                  animationDuration={board.animationMs}
+                  showBoardNotation={board.showCoordinates}
+                  customPieces={board.customPieces}
+                />
+                {/* Classification badge for free-play moves, on the square the
+                    move landed on — the same treatment as the analyzer, under
+                    the same toggle. */}
+                {analyzerPrefs.moveTypeIcon &&
+                  shown.classification &&
+                  shown.to && (
+                  <MoveBadgeOverlay
+                    square={shown.to}
+                    classification={shown.classification}
+                    flipped={orientation === 'black'}
+                  />
+                )}
+              </div>
             </div>
           )}
 
           {/* History controls */}
           {history.length > 1 && (
-            <div className="toolbar" style={{ marginTop: 10 }}>
+            <div className="toolbar">
               <button
                 className="btn secondary"
                 onClick={() => setViewIndex(0)}
@@ -631,16 +651,13 @@ export function PuzzlesPage() {
           )}
 
           {message && (
-            <div
-              className={`feedback ${messageKind || 'correct'}`}
-              style={{ marginTop: 10 }}
-            >
+            <div className={`feedback ${messageKind || 'correct'}`}>
               {message} {ratingDelta && <span>· {ratingDelta}</span>}
             </div>
           )}
 
           {phase === 'solved' && (
-            <div className="toolbar" style={{ marginTop: 10 }}>
+            <div className="toolbar">
               <button className="btn" onClick={next}>
                 Next puzzle →
               </button>
@@ -664,7 +681,7 @@ export function PuzzlesPage() {
           {/* Live engine readout for the continued line. The rating was already
               settled on solve/fail, so nothing here can change it. */}
           {continuing && (
-            <div className="card" style={{ marginTop: 10, padding: 12 }}>
+            <div className="card" style={{ padding: 12 }}>
               <div
                 style={{
                   display: 'flex',
@@ -713,7 +730,7 @@ export function PuzzlesPage() {
           {/* Same gear panel the analyzer uses, over the same preferences.
               Inline under the board so it cannot overlap or shift it. */}
           {continuing && showAnalysisPanel && (
-            <div style={{ marginTop: 10 }}>
+            <div>
               <AnalysisDisplayPanel
                 onClose={() => setShowAnalysisPanel(false)}
                 idPrefix="pz"

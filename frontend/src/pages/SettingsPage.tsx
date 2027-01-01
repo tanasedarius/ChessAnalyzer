@@ -15,13 +15,32 @@ import { Spinner } from '../components/Spinner';
 // Sentinel for the "Custom…" option in the model picker.
 const CUSTOM_MODEL = '__custom__';
 
-// App themes offered in the picker. Each name matches a variable set in
-// styles.css (`dark` is the :root default).
-const APP_THEMES: { value: string; label: string }[] = [
-  { value: 'dark', label: 'Dark (default)' },
-  { value: 'midnight', label: 'Midnight' },
-  { value: 'slate', label: 'Slate' },
-];
+// App themes offered in the picker, grouped light/dark. Each value matches a
+// variable set in styles.css (`dark` is the :root default), so adding a theme
+// there and a row here is the whole job.
+const APP_THEMES: { group: string; themes: { value: string; label: string }[] }[] =
+  [
+    {
+      group: 'Dark',
+      themes: [
+        { value: 'dark', label: 'Dark (default)' },
+        { value: 'midnight', label: 'Midnight' },
+        { value: 'slate', label: 'Slate' },
+        { value: 'dark-plus', label: 'Dark+ (VS Code)' },
+        { value: 'monokai', label: 'Monokai' },
+        { value: 'dracula', label: 'Dracula' },
+        { value: 'nord', label: 'Nord' },
+        { value: 'solarized-dark', label: 'Solarized Dark' },
+      ],
+    },
+    {
+      group: 'Light',
+      themes: [
+        { value: 'light', label: 'Light+ (VS Code)' },
+        { value: 'solarized-light', label: 'Solarized Light' },
+      ],
+    },
+  ];
 
 // A midgame position for the Appearance preview — enough pieces on both
 // colours of square to judge a board theme at a glance.
@@ -315,10 +334,14 @@ export function SettingsPage() {
                   value={settings.app_theme}
                   onChange={(e) => void applyPatch({ app_theme: e.target.value })}
                 >
-                  {APP_THEMES.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
+                  {APP_THEMES.map((g) => (
+                    <optgroup key={g.group} label={g.group}>
+                      {g.themes.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
                 <span className="hint">Applies instantly, across the app.</span>

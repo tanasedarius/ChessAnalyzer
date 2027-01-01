@@ -25,13 +25,14 @@ export function EvalBar({ cp, flipped }: { cp: number; flipped: boolean }) {
   };
 
   // The numeric eval sits on White's end, so it is dark text on the white fill
-  // once White has any meaningful share of the bar.
+  // once White has any meaningful share of the bar. Each ink is the OPPOSITE
+  // fill's colour, so contrast holds under every theme without extra tokens.
   const numStyle: CSSProperties = {
     position: 'absolute',
     left: 0,
     right: 0,
     textAlign: 'center',
-    color: whitePct > 12 ? '#1c1a19' : '#f4f2ef',
+    color: whitePct > 12 ? 'var(--eval-black)' : 'var(--eval-white)',
     [whiteEnd]: 14,
   };
 
@@ -47,7 +48,7 @@ export function EvalBar({ cp, flipped }: { cp: number; flipped: boolean }) {
     pointerEvents: 'none',
     [side]: 1,
     // Each label sits on its own side's colour, so invert against it.
-    color: text === 'W' ? '#1c1a19' : '#f4f2ef',
+    color: text === 'W' ? 'var(--eval-black)' : 'var(--eval-white)',
   });
 
   return (

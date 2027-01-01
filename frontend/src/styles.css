@@ -46,6 +46,32 @@ html {
   --loss: #e4564f;
   --draw: #9a948c;
 
+  /* Links. */
+  --link: #a9d472;
+  --link-hover: #c2e391;
+
+  /* Eval bar fills. These stand for the PIECES, not the UI, so they stay
+     near-white / near-black in every theme; themes only warm or cool them. */
+  --eval-white: #f4f2ef;
+  --eval-black: #171614;
+
+  /* Variation ("Exploring") chip. */
+  --tag-bg: #2b4259;
+  --tag-text: #bcd9f2;
+  --tag-border: #40617f;
+
+  /* Forced-mate button, chip and active move in the mate line. */
+  --mate-bg: #3a2b53;
+  --mate-text: #dcc9f5;
+  --mate-border: #5b4382;
+  --mate-accent: #8c5bd8;
+  --mate-accent-hover: #9d72e0;
+  --mate-ink: #fff;
+
+  /* Ring around a classification badge, so pale fills (Good, Excellent) still
+     have an edge against the card they sit on. */
+  --badge-ring: rgba(0, 0, 0, 0.28);
+
   /* Board — chess.com's familiar green/cream pairing. These mirror the values
      react-chessboard receives from `chess/boardTheme.ts` (the library takes
      them as props, not CSS), kept here so the palette lives in one place. */
@@ -62,6 +88,7 @@ html {
   --graph-halo: #1c1a19;
 
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --popover-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
 
   /* Board geometry. The analyzer's left column is sized from these, so the
      board's width is decided in one place. */
@@ -70,9 +97,15 @@ html {
 }
 
 /* ---------------- Alternative app themes ----------------
-   Each theme overrides only the surface/text/accent variables, so adding one is
-   a matter of adding a variable set here — nothing else in the app changes.
-   `data-theme` is set on <html> by SettingsProvider. "dark" is :root above. */
+   Each theme overrides the surface/text/accent variables, so adding one is a
+   matter of adding a variable set here — nothing else in the app changes.
+   `data-theme` is set on <html> by SettingsProvider. "dark" is :root above.
+
+   After adding or editing a theme, run
+     python3 scripts/check-theme-contrast.py
+   from the frontend directory. It resolves every theme over the :root defaults
+   and fails if any text/background pair drops below its WCAG threshold, which
+   is how the washed-out light theme is kept from coming back. */
 
 /* Midnight: cooler, deeper blues. */
 [data-theme='midnight'] {
@@ -90,6 +123,9 @@ html {
   --accent: #4d9be6;
   --accent-hover: #67abef;
   --accent-ink: #06182b;
+
+  --link: #7fc3f5;
+  --link-hover: #9ed4fa;
 
   --graph-field: #3c4a61;
   --graph-line: #8fa2bd;
@@ -114,10 +150,401 @@ html {
   --accent-hover: #93c4b2;
   --accent-ink: #0d1f19;
 
+  --link: #8fd0bb;
+  --link-hover: #a8dcca;
+
   --graph-field: #4a525c;
   --graph-line: #99a3af;
   --graph-equality: #bcc5d0;
   --graph-halo: #1a1d21;
+}
+
+/* ---- Light themes ----
+   Light themes must override more than the dark ones: shadows, the graph field
+   (a near-white fill needs a mid-tone field behind it to read), the chip
+   colours and the badge ring all flip direction on a light background. */
+
+/* Light+: VS Code's default light theme. Near-black text on white cards. */
+[data-theme='light'] {
+  --bg: #f3f3f3;
+  --panel: #ffffff;
+  --panel-2: #f0f0f1;
+  --panel-3: #e3e3e6;
+  --border: #d2d2d6;
+  --border-strong: #b2b2b8;
+
+  --text: #1f1f20;
+  --text-soft: #333438;
+  --muted: #5d6066;
+
+  --accent: #4f7a28;
+  --accent-hover: #5e8f31;
+  --accent-ink: #ffffff;
+
+  --danger-bg: #fdeceb;
+  --danger-border: #dfa6a1;
+  --danger-text: #8c1d18;
+  --ok-bg: #eaf4e0;
+  --ok-border: #a7c98a;
+  --ok-text: #2f5514;
+  --warn-bg: #fdf4d8;
+  --warn-border: #dcc177;
+  --warn-text: #6a4e07;
+
+  --win: #6aa03a;
+  --loss: #e06b65;
+  --draw: #a6a098;
+
+  --link: #2f6d12;
+  --link-hover: #3f8a1b;
+
+  --tag-bg: #dce9f6;
+  --tag-text: #1b4a72;
+  --tag-border: #a8c6e0;
+
+  --mate-bg: #ede3fb;
+  --mate-text: #46217e;
+  --mate-border: #c3a9ea;
+  --mate-accent: #7a42c8;
+  --mate-accent-hover: #8b54d8;
+  --mate-ink: #ffffff;
+
+  --badge-ring: rgba(0, 0, 0, 0.38);
+
+  --graph-field: #b9babe;
+  --graph-white: #ffffff;
+  --graph-black: #2b2b2e;
+  --graph-line: #63636a;
+  --graph-equality: #75757c;
+  --graph-halo: #ffffff;
+
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  --popover-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+/* Solarized Light: Ethan Schoonover's palette, base02 text on base3 paper. */
+[data-theme='solarized-light'] {
+  --bg: #fdf6e3;
+  --panel: #fffdf4;
+  --panel-2: #f3ecd8;
+  --panel-3: #e9e2cd;
+  --border: #dcd5c0;
+  --border-strong: #b8b19b;
+
+  --text: #073642;
+  --text-soft: #35555e;
+  --muted: #5f757c;
+
+  --accent: #859900;
+  --accent-hover: #97ad00;
+  --accent-ink: #122000;
+
+  --danger-bg: #fae7e3;
+  --danger-border: #e1a89f;
+  --danger-text: #a32420;
+  --ok-bg: #eef0d5;
+  --ok-border: #bfc889;
+  --ok-text: #566100;
+  --warn-bg: #fbf0d5;
+  --warn-border: #d8bf7d;
+  --warn-text: #7a5c00;
+
+  --win: #859900;
+  --loss: #dc5a57;
+  --draw: #93a1a1;
+
+  --link: #1a6e9e;
+  --link-hover: #268bd2;
+
+  --tag-bg: #dcebf6;
+  --tag-text: #0f4a6e;
+  --tag-border: #aacce4;
+
+  --mate-bg: #ece0f5;
+  --mate-text: #4b2470;
+  --mate-border: #c4a6dd;
+  --mate-accent: #6c3fa8;
+  --mate-accent-hover: #7d4fbb;
+  --mate-ink: #ffffff;
+
+  --badge-ring: rgba(0, 0, 0, 0.35);
+
+  --graph-field: #cfc9b4;
+  --graph-white: #fffdf4;
+  --graph-black: #073642;
+  --graph-line: #746d5b;
+  --graph-equality: #857e6c;
+  --graph-halo: #fdf6e3;
+
+  --shadow: 0 1px 3px rgba(60, 50, 20, 0.14);
+  --popover-shadow: 0 4px 14px rgba(60, 50, 20, 0.2);
+}
+
+/* ---- Editor-inspired dark themes ---- */
+
+/* Dark+: VS Code's default dark theme, down to the #1e1e1e editor background. */
+[data-theme='dark-plus'] {
+  --bg: #1e1e1e;
+  --panel: #252526;
+  --panel-2: #2d2d31;
+  --panel-3: #37373d;
+  --border: #414146;
+  --border-strong: #58585e;
+
+  --text: #e8e8e8;
+  --text-soft: #cfcfcf;
+  --muted: #a0a0a4;
+
+  --accent: #0e639c;
+  --accent-hover: #1177bb;
+  --accent-ink: #ffffff;
+
+  --danger-bg: #3a1d1d;
+  --danger-border: #7a3a3a;
+  --danger-text: #f48771;
+  --ok-bg: #1e3020;
+  --ok-border: #3e6b40;
+  --ok-text: #89d185;
+  --warn-bg: #3a3119;
+  --warn-border: #7a6a32;
+  --warn-text: #e9c46a;
+
+  --win: #89d185;
+  --loss: #f48771;
+  --draw: #a0a0a4;
+
+  --link: #3794ff;
+  --link-hover: #5aa9ff;
+
+  --tag-bg: #264f78;
+  --tag-text: #cfe3f7;
+  --tag-border: #3b6ea5;
+
+  --mate-bg: #3b2b55;
+  --mate-text: #d9c6f2;
+  --mate-border: #5c4487;
+  --mate-accent: #8a5cd0;
+  --mate-accent-hover: #9b71dd;
+  --mate-ink: #ffffff;
+
+  --graph-field: #4a4a50;
+  --graph-white: #ededed;
+  --graph-black: #141416;
+  --graph-line: #8e8e96;
+  --graph-equality: #b2b2ba;
+  --graph-halo: #1e1e1e;
+}
+
+/* Monokai: Wimer Hazenberg's palette — warm charcoal, lime accent. */
+[data-theme='monokai'] {
+  --bg: #272822;
+  --panel: #31322b;
+  --panel-2: #3b3c34;
+  --panel-3: #49483e;
+  --border: #57584d;
+  --border-strong: #717263;
+
+  --text: #f8f8f2;
+  --text-soft: #e4e4d8;
+  --muted: #b2b3a5;
+
+  --accent: #a6e22e;
+  --accent-hover: #b8ef4a;
+  --accent-ink: #1c2208;
+
+  --danger-bg: #3c2128;
+  --danger-border: #7d3a4c;
+  --danger-text: #ff8fa8;
+  --ok-bg: #2a3320;
+  --ok-border: #5c7030;
+  --ok-text: #b6ea55;
+  --warn-bg: #3a3320;
+  --warn-border: #7d6d32;
+  --warn-text: #e6db74;
+
+  --win: #a6e22e;
+  --loss: #ff6188;
+  --draw: #a8a28a;
+
+  --link: #66d9ef;
+  --link-hover: #8ae4f5;
+
+  --tag-bg: #2e4a52;
+  --tag-text: #a9e6f2;
+  --tag-border: #46707c;
+
+  --mate-bg: #3d2a4d;
+  --mate-text: #e3c8f5;
+  --mate-border: #5f4277;
+  --mate-accent: #ae81ff;
+  --mate-accent-hover: #bd96ff;
+  --mate-ink: #1b0b33;
+
+  --graph-field: #55564c;
+  --graph-white: #f8f8f2;
+  --graph-black: #17180f;
+  --graph-line: #9a9b8d;
+  --graph-equality: #c0c1b0;
+  --graph-halo: #272822;
+}
+
+/* Dracula: the official palette (background #282a36, green #50fa7b). */
+[data-theme='dracula'] {
+  --bg: #282a36;
+  --panel: #31333f;
+  --panel-2: #3a3d4d;
+  --panel-3: #44475a;
+  --border: #515469;
+  --border-strong: #6b6f87;
+
+  --text: #f8f8f2;
+  --text-soft: #e2e2dc;
+  --muted: #a9b0d2;
+
+  --accent: #50fa7b;
+  --accent-hover: #6dfb92;
+  --accent-ink: #07240f;
+
+  --danger-bg: #3c2230;
+  --danger-border: #82394f;
+  --danger-text: #ff8d8d;
+  --ok-bg: #20331f;
+  --ok-border: #3f6b3c;
+  --ok-text: #7ee58f;
+  --warn-bg: #3a3520;
+  --warn-border: #7c7238;
+  --warn-text: #f1fa8c;
+
+  --win: #50fa7b;
+  --loss: #ff5555;
+  --draw: #a4a7bd;
+
+  --link: #8be9fd;
+  --link-hover: #a9f0ff;
+
+  --tag-bg: #2f4a63;
+  --tag-text: #bfe3fb;
+  --tag-border: #466f90;
+
+  --mate-bg: #3a2d55;
+  --mate-text: #e3d4fb;
+  --mate-border: #5e4a87;
+  --mate-accent: #bd93f9;
+  --mate-accent-hover: #cbaaff;
+  --mate-ink: #1d0f3a;
+
+  --graph-field: #4e5166;
+  --graph-white: #f8f8f2;
+  --graph-black: #15161d;
+  --graph-line: #9ea4c1;
+  --graph-equality: #c4c9e0;
+  --graph-halo: #282a36;
+}
+
+/* Solarized Dark: the same palette as Solarized Light, inverted. */
+[data-theme='solarized-dark'] {
+  --bg: #002b36;
+  --panel: #073642;
+  --panel-2: #0d4654;
+  --panel-3: #145262;
+  --border: #1f6373;
+  --border-strong: #2f7e90;
+
+  --text: #eee8d5;
+  --text-soft: #cfcab6;
+  --muted: #9aa8a8;
+
+  --accent: #859900;
+  --accent-hover: #9cb300;
+  --accent-ink: #0d1400;
+
+  --danger-bg: #3a1a1a;
+  --danger-border: #8c2f2c;
+  --danger-text: #ff8d80;
+  --ok-bg: #1f3320;
+  --ok-border: #5c7030;
+  --ok-text: #b4c93a;
+  --warn-bg: #3a3116;
+  --warn-border: #8a6d14;
+  --warn-text: #e0b84a;
+
+  --win: #9cb300;
+  --loss: #e4564f;
+  --draw: #839496;
+
+  --link: #3aa0e0;
+  --link-hover: #5ab6ef;
+
+  --tag-bg: #0e4a63;
+  --tag-text: #b9e0f2;
+  --tag-border: #1f6f90;
+
+  --mate-bg: #2e2a55;
+  --mate-text: #d6cdf5;
+  --mate-border: #4a4487;
+  --mate-accent: #6469bd;
+  --mate-accent-hover: #787dcb;
+  --mate-ink: #ffffff;
+
+  --graph-field: #2b5a68;
+  --graph-white: #eee8d5;
+  --graph-black: #001a21;
+  --graph-line: #84a8b2;
+  --graph-equality: #abc6ce;
+  --graph-halo: #002b36;
+}
+
+/* Nord: Arctic Ice Studio's palette — polar night surfaces, frost accents. */
+[data-theme='nord'] {
+  --bg: #2e3440;
+  --panel: #3b4252;
+  --panel-2: #434c5e;
+  --panel-3: #4c566a;
+  --border: #58637a;
+  --border-strong: #717d95;
+
+  --text: #eceff4;
+  --text-soft: #d8dee9;
+  --muted: #aeb8c9;
+
+  --accent: #a3be8c;
+  --accent-hover: #b5ce9e;
+  --accent-ink: #1b2412;
+
+  --danger-bg: #43272c;
+  --danger-border: #8a4750;
+  --danger-text: #e99aa1;
+  --ok-bg: #2f3a2a;
+  --ok-border: #5e7352;
+  --ok-text: #bcd4a6;
+  --warn-bg: #433c28;
+  --warn-border: #8a7a4c;
+  --warn-text: #ebcb8b;
+
+  --win: #a3be8c;
+  --loss: #bf616a;
+  --draw: #9fa9ba;
+
+  --link: #88c0d0;
+  --link-hover: #a3d3e0;
+
+  --tag-bg: #35506b;
+  --tag-text: #cbe3f0;
+  --tag-border: #4e729a;
+
+  --mate-bg: #41364f;
+  --mate-text: #e6d4ef;
+  --mate-border: #6b5a7e;
+  --mate-accent: #b48ead;
+  --mate-accent-hover: #c4a0bd;
+  --mate-ink: #25122a;
+
+  --graph-field: #59637a;
+  --graph-white: #eceff4;
+  --graph-black: #191d26;
+  --graph-line: #a4aebf;
+  --graph-equality: #c6cedc;
+  --graph-halo: #2e3440;
 }
 
 * {
@@ -133,12 +560,12 @@ body {
 }
 
 a {
-  color: #a9d472;
+  color: var(--link);
   font-weight: 600;
 }
 
 a:hover {
-  color: #c2e391;
+  color: var(--link-hover);
 }
 
 .app {
@@ -369,6 +796,12 @@ code {
   max-width: 100%;
 }
 
+/* With the eval bar hidden the column is exactly the board's width, so the
+   board slides over to reclaim the space instead of leaving a gap. */
+.board-column.no-eval-bar {
+  width: var(--board-size);
+}
+
 /* Panels under the board wrap inside the column instead of stretching it. */
 .board-column > * {
   min-width: 0;
@@ -395,12 +828,12 @@ code {
   flex: none;
   border-radius: 4px;
   overflow: hidden;
-  background: #171614;
+  background: var(--eval-black);
   border: 1px solid var(--border-strong);
 }
 
 .eval-bar .white-part {
-  background: #f4f2ef;
+  background: var(--eval-white);
 }
 
 .eval-bar .eval-num {
@@ -512,9 +945,9 @@ code {
 
 .variation-tag {
   display: inline-block;
-  background: #2b4259;
-  color: #bcd9f2;
-  border: 1px solid #40617f;
+  background: var(--tag-bg);
+  color: var(--tag-text);
+  border: 1px solid var(--tag-border);
   border-radius: 4px;
   padding:0.125rem 0.5rem;
   font-size:0.75rem;
@@ -571,13 +1004,13 @@ code {
 
 /* ---- Forced-mate button and playback panel ---- */
 .btn-mate {
-  background: #8c5bd8;
-  color: #fff;
+  background: var(--mate-accent);
+  color: var(--mate-ink);
   white-space: nowrap;
 }
 
 .btn-mate:hover:not(:disabled) {
-  background: #9d72e0;
+  background: var(--mate-accent-hover);
 }
 
 .mate-panel {
@@ -606,9 +1039,9 @@ code {
 }
 
 .mate-tag {
-  background: #3a2b53;
-  color: #dcc9f5;
-  border-color: #5b4382;
+  background: var(--mate-bg);
+  color: var(--mate-text);
+  border-color: var(--mate-border);
 }
 
 .mate-line {
@@ -623,9 +1056,9 @@ code {
 }
 
 .mate-move.is-current {
-  background: #8c5bd8;
-  color: #fff;
-  border-color: #8c5bd8;
+  background: var(--mate-accent);
+  color: var(--mate-ink);
+  border-color: var(--mate-accent);
 }
 
 /* ---------------- Puzzles ---------------- */
@@ -1002,7 +1435,7 @@ a.brand:focus-visible {
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--popover-shadow);
   font-size: 0.72rem;
   font-weight: 500;
   line-height: 1.5;
