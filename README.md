@@ -210,21 +210,27 @@ the **Creative Commons CC0** (public domain) license. Thanks, Lichess.
 
 ## 6. Using the app
 
-- **Games:** enter your chess.com username, import the latest month (page to
-  older months with the dropdown), click a game to open the analyzer.
+- **Games:** enter your chess.com username, import the latest month or the last
+  three months in one click (page to older months with the dropdown), then click
+  a game to open the analyzer. Filter the loaded list by result, time class or
+  whether it has been analysed.
 - **Analyzer:** click **Analyze with Stockfish** to run full-game analysis
   (eval bar, eval graph, per-move classification, accuracy, summary). Navigate
   with the buttons or the keyboard:
-  - **←/→** previous/next move, **↑/↓** jump to start/end.
+  - **←/→** previous/next move, **↑/↓** jump to start/end, **F** flip,
+    **Space** start/pause auto-play. Press **?** for the full list.
   - Click any move in the list to jump to it. **Flip** rotates the board.
   - **Explore:** drag pieces to play your own line off any position; the engine
     evaluates it live. **Back to game** returns to the real game (your
     exploration never touches the cached analysis).
+  - **⚙ Analysis:** best/second-best move arrows, move-type icons, the eval bar,
+    explore depth and auto-play speed. The same panel is on the puzzle board.
   - **Explain this move:** on-demand Gemini explanation (needs a key), cached.
 - **Puzzles:** pick a category, solve the line move by move, track your local
   rating per category and overall.
 - **Settings:** default username, analysis depth, Stockfish path, Gemini key,
   puzzle difficulty window, plus "test connection" for Stockfish and Gemini.
+- **Keyboard:** press **?** anywhere for the shortcut list.
 
 ---
 
@@ -320,10 +326,26 @@ backend/     FastAPI app, Stockfish wrapper, chess.com + Gemini clients, SQLite
   app/
     services/   engine, chesscom, gemini, classification, analysis, puzzles, ...
     routers/    games, analysis, explain, puzzles, settings
-frontend/    React + Vite app (pages, components, api client, chess helpers)
+  tests/        offline pytest suite for the scoring/classification math
+frontend/    React + Vite app
+  src/
+    pages/         one per screen
+    components/    shared UI; components/analyzer/ holds the analyzer's blocks
+    hooks/         useExplore, useAutoPlay, useMatePlayback, navigation, prefs
+    chess/         pgn, eval, arrows, board + classification palettes
+  scripts/       check-theme-contrast.py (run after editing a theme)
 scripts/     import_puzzles.py (one-time, re-runnable puzzle import)
 data/        puzzles.db (committed) + app.db (created on first run, gitignored)
 ```
+
+### Concurrency
+
+Full-game analyses are capped at **2 at a time** (`MAX_CONCURRENT_ANALYSES` in
+`app/services/analysis_service.py`), matching the Stockfish pool size
+(`ENGINE_POOL_SIZE`). Extra requests are not rejected — they are marked running
+at 0% and wait their turn, so the UI's existing progress polling carries them
+through. The cap keeps simultaneous analyses from tying up the shared thread
+pool that the interactive endpoints (explore, mate-line) depend on.
 
 ---
 
