@@ -536,6 +536,8 @@ code {
   gap:0.5rem;
 }
 
+/* Compact button for inline panel headers (the gear toggle, the ✕). */
+.btn-compact,
 .analysis-panel-close {
   padding:0.125rem 0.5rem;
   font-size:0.8125rem;

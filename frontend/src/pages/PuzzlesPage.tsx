@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
+import type { Arrow } from 'react-chessboard/dist/chessboard/types';
 import { Chess } from 'chess.js';
 import { api, ApiError } from '../api/client';
 import type {
@@ -9,11 +10,14 @@ import type {
   RatingDTO,
 } from '../api/types';
 import { BOARD_STYLE, LAST_MOVE_HIGHLIGHT } from '../chess/boardTheme';
+import { suggestionArrows } from '../chess/arrows';
 import { useBoardPreferences, useSound } from '../hooks/useAppPreferences';
+import { useSession } from '../context/SessionContext';
 import { soundForSan } from '../audio/sounds';
 import { formatEval } from '../chess/eval';
 import { ClassificationIcon, ICON_SIZE } from '../components/ClassificationIcon';
 import { MoveBadgeOverlay } from '../components/MoveBadgeOverlay';
+import { AnalysisDisplayPanel } from '../components/AnalysisDisplayPanel';
 import { Spinner } from '../components/Spinner';
 
 // 'intro' = the puzzle's opening opponent move is animating in; the board is
@@ -55,6 +59,10 @@ function uciToMove(uci: string): { from: string; to: string; promotion?: string 
 export function PuzzlesPage() {
   const board = useBoardPreferences();
   const playSoundEffect = useSound();
+  // Same preferences the analyzer's gear panel writes, so the arrow and badge
+  // toggles are one shared set across both boards.
+  const { analyzerPrefs } = useSession();
+  const [showAnalysisPanel, setShowAnalysisPanel] = useState(false);
 
   const [categories, setCategories] = useState<string[]>([]);
   const [category, setCategory] = useState<string>('');
@@ -494,6 +502,18 @@ export function PuzzlesPage() {
     squareStyles[shown.to] = LAST_MOVE_HIGHLIGHT;
   }
 
+  // Engine suggestion arrows, free play only — the scored solve must not be
+  // given the answer. `contInfo.fen` is the position the engine was asked
+  // about, so comparing it with the position on screen keeps stale arrows off
+  // the board both while a request is in flight and after a review rewind.
+  const suggestionReady =
+    continuing && !contThinking && !!shown && contInfo?.fen === shown.fen;
+  const boardArrows: Arrow[] = suggestionArrows(
+    suggestionReady ? contInfo?.best_move_uci ?? '' : '',
+    suggestionReady ? contInfo?.second_best_uci ?? '' : '',
+    analyzerPrefs,
+  );
+
   return (
     <div>
       <h2>Puzzles</h2>
@@ -538,6 +558,7 @@ export function PuzzlesPage() {
                 arePiecesDraggable={canPlay || canContinuePlay}
                 onPieceDrop={onDrop}
                 customSquareStyles={squareStyles}
+                customArrows={boardArrows}
                 customBoardStyle={BOARD_STYLE}
                 customLightSquareStyle={board.lightSquare}
                 customDarkSquareStyle={board.darkSquare}
@@ -546,8 +567,9 @@ export function PuzzlesPage() {
                 customPieces={board.customPieces}
               />
               {/* Classification badge for free-play moves, on the square the
-                  move landed on — the same treatment as the analyzer. */}
-              {shown.classification && shown.to && (
+                  move landed on — the same treatment as the analyzer, under the
+                  same toggle. */}
+              {analyzerPrefs.moveTypeIcon && shown.classification && shown.to && (
                 <MoveBadgeOverlay
                   square={shown.to}
                   classification={shown.classification}
@@ -656,6 +678,15 @@ export function PuzzlesPage() {
                   Play any line from the solved position — your rating is
                   already recorded and will not change.
                 </span>
+                <button
+                  className="btn secondary btn-compact"
+                  style={{ marginLeft: 'auto' }}
+                  onClick={() => setShowAnalysisPanel((v) => !v)}
+                  aria-expanded={showAnalysisPanel}
+                  title="Analysis display settings"
+                >
+                  ⚙ Analysis
+                </button>
               </div>
               <div className="muted" style={{ marginTop: 6 }}>
                 {contThinking ? (
@@ -676,6 +707,17 @@ export function PuzzlesPage() {
                     : 'This is part of the puzzle solution — step forward to keep playing.'}
                 </span>
               )}
+            </div>
+          )}
+
+          {/* Same gear panel the analyzer uses, over the same preferences.
+              Inline under the board so it cannot overlap or shift it. */}
+          {continuing && showAnalysisPanel && (
+            <div style={{ marginTop: 10 }}>
+              <AnalysisDisplayPanel
+                onClose={() => setShowAnalysisPanel(false)}
+                idPrefix="pz"
+              />
             </div>
           )}
         </div>

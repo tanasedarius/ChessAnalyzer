@@ -15,11 +15,10 @@ import { parsePgn } from '../chess/pgn';
 import { classStyle } from '../chess/classification';
 import { formatEval, mateInFromCp, whiteToMoveFromFen } from '../chess/eval';
 import {
-  BEST_MOVE_ARROW_COLOR,
   BOARD_STYLE,
   LAST_MOVE_HIGHLIGHT,
-  SECOND_BEST_ARROW_COLOR,
 } from '../chess/boardTheme';
+import { suggestionArrows } from '../chess/arrows';
 import { useBoardPreferences, useSound } from '../hooks/useAppPreferences';
 import { soundForSan } from '../audio/sounds';
 import { EvalBar } from '../components/EvalBar';
@@ -27,6 +26,7 @@ import { EvalGraph } from '../components/EvalGraph';
 import { MoveList } from '../components/MoveList';
 import { MoveBadgeOverlay } from '../components/MoveBadgeOverlay';
 import { ClassificationIcon, ICON_SIZE } from '../components/ClassificationIcon';
+import { AnalysisDisplayPanel } from '../components/AnalysisDisplayPanel';
 import { GameSummary } from '../components/GameSummary';
 import { useGameNavigation } from '../hooks/useGameNavigation';
 import { useSession } from '../context/SessionContext';
@@ -83,7 +83,7 @@ function mateTagLabel(mateIn: number): string {
 export function AnalyzerPage() {
   const { id = '' } = useParams();
   const { getGame, putGame, getView, putView, setLastGameRoute } = useSession();
-  const { settings, refresh: refreshSettings } = useSettings();
+  const { settings } = useSettings();
   const board = useBoardPreferences();
   const playSoundEffect = useSound();
 
@@ -104,9 +104,6 @@ export function AnalyzerPage() {
   const [autoPlaying, setAutoPlaying] = useState(false);
   const autoPlayTimerRef = useRef<number | null>(null);
   const [reanalyzing, setReanalyzing] = useState(false);
-  // Mirrors the stored explore depth while the slider is being dragged; the
-  // value is written back to the settings table on release.
-  const [exploreDepth, setExploreDepth] = useState(12);
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
 
@@ -181,20 +178,6 @@ export function AnalyzerPage() {
   useEffect(() => {
     if (id) putView(id, { ply: nav.ply, flipped });
   }, [id, nav.ply, flipped, putView]);
-
-  // Keep the local slider in step with the stored setting.
-  useEffect(() => {
-    if (settings) setExploreDepth(settings.explore_depth);
-  }, [settings?.explore_depth]);
-
-  const commitExploreDepth = useCallback(() => {
-    void api
-      .updateSettings({ explore_depth: exploreDepth })
-      .then(() => refreshSettings())
-      .catch(() => {
-        /* non-fatal: the slider just will not persist */
-      });
-  }, [exploreDepth, refreshSettings]);
 
   // Adopt the Settings-screen default for the best-move arrow once per session,
   // the first time settings arrive. After that the gear panel owns it, and
@@ -653,13 +636,11 @@ export function AnalyzerPage() {
   //  * Explore: the best continuation from the position now on the board. Held
   //    back while a request is in flight, since `exploreInfo` still describes
   //    the previous position and the arrow would point at the wrong squares.
-  // Arrow squares are absolute; react-chessboard maps them through the current
-  // board orientation, so flipping needs no special handling here.
-  const bestArrows: Arrow[] = [];
-  {
-    // Where each arrow's move comes from, per mode. Mate playback shows none:
-    // the whole line is already being demonstrated.
-    const bestUci = matePlayback
+  // Which moves apply to the board on screen, per mode. Mate playback shows
+  // none: the whole line is already being demonstrated. The toggles and the
+  // "skip a duplicate second-best" rule live in suggestionArrows.
+  const bestArrows: Arrow[] = suggestionArrows(
+    matePlayback
       ? ''
       : exploring
         ? exploreThinking
@@ -668,8 +649,8 @@ export function AnalyzerPage() {
         : hasAnalysis && nav.ply > 0 && currentMove?.best_move_uci &&
             currentMove.uci !== currentMove.best_move_uci
           ? currentMove.best_move_uci
-          : '';
-    const secondUci = matePlayback
+          : '',
+    matePlayback
       ? ''
       : exploring
         ? exploreThinking
@@ -677,23 +658,9 @@ export function AnalyzerPage() {
           : exploreInfo?.second_best_uci ?? ''
         : hasAnalysis && nav.ply > 0
           ? currentMove?.second_best_uci ?? ''
-          : '';
-
-    if (analyzerPrefs.bestArrow && bestUci) {
-      const arrow = arrowFromUci(bestUci, BEST_MOVE_ARROW_COLOR);
-      if (arrow) bestArrows.push(arrow);
-    }
-    // Drawn second so it layers over the best arrow if they share a square,
-    // and skipped when it duplicates the best move.
-    if (
-      analyzerPrefs.secondBestArrow &&
-      secondUci &&
-      secondUci !== bestUci
-    ) {
-      const arrow = arrowFromUci(secondUci, SECOND_BEST_ARROW_COLOR);
-      if (arrow) bestArrows.push(arrow);
-    }
-  }
+          : '',
+    analyzerPrefs,
+  );
 
   return (
     <div>
@@ -829,102 +796,13 @@ export function AnalyzerPage() {
           </div>
 
           {/* Analyzer display settings. Rendered inline under the toolbar so it
-              cannot overlap the board or shift it. */}
+              cannot overlap the board or shift it. Shared with the puzzle page,
+              over one set of preferences. */}
           {showAnalysisPanel && (
-            <div className="card analysis-panel">
-              <div className="analysis-panel-head">
-                <strong>Analysis display</strong>
-                <button
-                  className="btn secondary analysis-panel-close"
-                  onClick={() => setShowAnalysisPanel(false)}
-                  aria-label="Close analysis settings"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <label className="analysis-opt">
-                <input
-                  type="checkbox"
-                  checked={analyzerPrefs.bestArrow}
-                  onChange={(e) =>
-                    patchAnalyzerPrefs({ bestArrow: e.target.checked })
-                  }
-                />
-                <span
-                  className="arrow-swatch"
-                  style={{ background: BEST_MOVE_ARROW_COLOR }}
-                />
-                Best move arrow
-              </label>
-
-              <label className="analysis-opt">
-                <input
-                  type="checkbox"
-                  checked={analyzerPrefs.secondBestArrow}
-                  onChange={(e) =>
-                    patchAnalyzerPrefs({ secondBestArrow: e.target.checked })
-                  }
-                />
-                <span
-                  className="arrow-swatch"
-                  style={{ background: SECOND_BEST_ARROW_COLOR }}
-                />
-                Second best move arrow
-              </label>
-
-              <label className="analysis-opt">
-                <input
-                  type="checkbox"
-                  checked={analyzerPrefs.moveTypeIcon}
-                  onChange={(e) =>
-                    patchAnalyzerPrefs({ moveTypeIcon: e.target.checked })
-                  }
-                />
-                Move-type icon on the board
-              </label>
-
-              <div className="field">
-                <label htmlFor="an-explore-depth">
-                  Explore engine depth ({exploreDepth})
-                </label>
-                <input
-                  id="an-explore-depth"
-                  type="range"
-                  min={6}
-                  max={20}
-                  value={exploreDepth}
-                  onChange={(e) => setExploreDepth(Number(e.target.value))}
-                  onPointerUp={commitExploreDepth}
-                  onKeyUp={commitExploreDepth}
-                />
-                <span className="hint">
-                  Used when you play your own moves on the board. Lower is
-                  snappier; takes effect on the next explored move.
-                </span>
-              </div>
-
-              <div className="field">
-                <label htmlFor="an-autoplay">
-                  Auto-play speed ({(analyzerPrefs.autoPlayMs / 1000).toFixed(1)}s
-                  per move)
-                </label>
-                <input
-                  id="an-autoplay"
-                  type="range"
-                  min={200}
-                  max={3000}
-                  step={100}
-                  value={analyzerPrefs.autoPlayMs}
-                  onChange={(e) =>
-                    patchAnalyzerPrefs({ autoPlayMs: Number(e.target.value) })
-                  }
-                />
-                <span className="hint">
-                  Speed of the ▶▶ button in the controls above.
-                </span>
-              </div>
-            </div>
+            <AnalysisDisplayPanel
+              onClose={() => setShowAnalysisPanel(false)}
+              showAutoPlay
+            />
           )}
 
           {/* Mate playback controls, replacing the usual move readout while a
@@ -1178,19 +1056,6 @@ export function AnalyzerPage() {
       </div>
     </div>
   );
-}
-
-// Accepts only well-formed algebraic squares, so the cast to the library's
-// `Square` literal union below is safe for values coming off the wire.
-const SQUARE_PATTERN = /^[a-h][1-8]$/;
-
-/** Turn a UCI move ("e2e4", "e7e8q") into a board arrow, or null if unusable. */
-function arrowFromUci(uci: string, color: string): Arrow | null {
-  if (uci.length < 4) return null;
-  const from = uci.slice(0, 2);
-  const to = uci.slice(2, 4);
-  if (!SQUARE_PATTERN.test(from) || !SQUARE_PATTERN.test(to)) return null;
-  return [from as Square, to as Square, color];
 }
 
 // Build the move list from analysed moves when available, else from the raw PGN
