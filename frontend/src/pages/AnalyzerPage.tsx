@@ -219,7 +219,9 @@ export function AnalyzerPage() {
   // The key handler below is registered once, so it reads the latest action
   // from a ref instead of closing over a stale render.
   const toggleAutoPlayRef = useRef(toggleAutoPlay);
-  toggleAutoPlayRef.current = toggleAutoPlay;
+  useEffect(() => {
+    toggleAutoPlayRef.current = toggleAutoPlay;
+  }, [toggleAutoPlay]);
 
   // Board shortcuts that belong to this page: F flips, Space toggles auto-play.
   // Move navigation (arrows) lives in useGameNavigation. Ignored while typing,
